@@ -1,0 +1,295 @@
+"""Console de crise locale hors-ligne (http://127.0.0.1:9955).
+
+Securite :
+- ecoute uniquement sur la boucle locale ;
+- jeton CSRF aleatoire genere au demarrage, injecte dans la page et exige
+  dans l'en-tete ``X-CSRF-Token`` de toute requete POST ;
+- verification de l'en-tete ``Host`` (anti-DNS rebinding) ;
+- verification de l'origine (anti-CSRF inter-site) ;
+- corps de requete limite en taille ;
+- les actions de confinement sont ecrites dans un fichier de commande et
+  n'executent jamais directement une coupure reseau depuis la page web.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+try:
+    import psutil
+except ImportError:
+    psutil = None  # type: ignore
+
+from feedback_reporter import DefenseFeedbackSystem
+from state_sync import StateSync
+
+__all__ = ["CrisisDashboardHandler", "build_server", "main"]
+
+HOST = "127.0.0.1"
+PORT = 9955
+TAILLE_MAX_CORPS = 64 * 1024
+ORIGINES_AUTORISEES = {f"http://{HOST}:{PORT}", f"http://localhost:{PORT}"}
+
+STATE_DIR = Path(os.environ.get("SWARM_PACK_STATE_DIR", "."))
+STATE_FILE = STATE_DIR / "runtime_state.json"
+COMMANDE_FILE = STATE_DIR / "manual_override.cmd"
+
+JETON_CSRF = secrets.token_hex(24)
+GESTIONNAIRE = DefenseFeedbackSystem(STATE_DIR)
+ETAT = StateSync(STATE_FILE)
+
+
+HTML_PAGE = """<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Console de Crise & Audit - Swarm Defense</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; margin: 20px auto; max-width: 960px; padding: 0 12px; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .badge { padding: 4px 10px; border-radius: 4px; font-weight: bold; }
+  .L0 { background: #238636; } .L1 { background: #9e6a03; } .L2, .L3 { background: #da3633; } .L4 { background: #8957e5; }
+  button { padding: 10px 16px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; margin-right: 10px; }
+  .btn-kill { background: #da3633; color: white; }
+  .btn-safe { background: #238636; color: white; }
+  .btn-info { background: #1f6feb; color: white; margin-top: 8px; }
+  input, select, textarea { background: #010409; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; padding: 8px; width: 100%; margin-top: 6px; margin-bottom: 10px; box-sizing: border-box; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  pre { background: #010409; padding: 12px; border-radius: 6px; overflow-x: auto; max-height: 220px; }
+  .warn { color: #d29922; font-size: 13px; }
+</style>
+</head>
+<body>
+  <h1>Autonomous Cyber Defense - Console Locale (Hors-Ligne)</h1>
+  <p class="warn">Mode observation par defaut. Les actions ci-dessous sont enregistrees et executees par l'agent, jamais directement par la page.</p>
+
+  <div class="card">
+    <h2>Etat actuel : <span id="lvl" class="badge L0">CHARGEMENT...</span></h2>
+    <p>CPU : <b id="cpu">-</b>% | RAM : <b id="ram">-</b>% | Essaims bloques (T3) : <b id="t3">0</b> | NAT epargnes : <b id="nat">0</b> | Mode : <b id="mode">-</b></p>
+    <button class="btn-kill" onclick="sendCmd('CUT_WAN')">URGENCE : COUPURE INTERNET (L4)</button>
+    <button class="btn-safe" onclick="sendCmd('RESTORE')">RETABLIR LE RESEAU</button>
+  </div>
+
+  <div class="card">
+    <h3>Journal temps reel</h3>
+    <pre id="logs">En attente de telemetrie...</pre>
+  </div>
+
+  <div class="card">
+    <h3>Remarque, critique & correction rapide de faux positif</h3>
+    <div class="grid">
+      <div>
+        <label for="fb_cat">Categorie</label>
+        <select id="fb_cat">
+          <option value="FALSE_POSITIVE">Faux positif (blocage injustifie)</option>
+          <option value="SYSTEM_CONFLICT">Conflit systeme / logiciel particulier</option>
+          <option value="TUNING_IDEA">Idee d'amelioration / reglage de seuil</option>
+          <option value="BUG">Defaut fonctionnel</option>
+        </select>
+      </div>
+      <div>
+        <label for="fb_ctx">Systeme / environnement concerne</label>
+        <input id="fb_ctx" type="text" placeholder="Ex: Windows 11 + OneDrive, Linux Docker...">
+      </div>
+    </div>
+    <div class="grid">
+      <div>
+        <label for="fb_proc">Processus en liste blanche (optionnel)</label>
+        <input id="fb_proc" type="text" placeholder="Ex: onedrive.exe">
+      </div>
+      <div>
+        <label for="fb_ip">IP en liste blanche (optionnel)</label>
+        <input id="fb_ip" type="text" placeholder="Ex: 192.168.1.50">
+      </div>
+    </div>
+    <label for="fb_desc">Description detaillee</label>
+    <textarea id="fb_desc" rows="2" placeholder="Decrivez ce qui s'est passe..."></textarea>
+    <button class="btn-info" onclick="sendFeedback()">Enregistrer la remarque et appliquer l'exception</button>
+    <span id="fb_status" style="margin-left:10px; color:#3fb950;"></span>
+  </div>
+
+<script>
+const JETON = "__CSRF_TOKEN__";
+async function refresh() {
+  const res = await fetch('/api/status', {cache: 'no-store'});
+  if (!res.ok) return;
+  const data = await res.json();
+  const lvl = document.getElementById('lvl');
+  lvl.textContent = 'PALIER L' + data.level;
+  lvl.className = 'badge L' + data.level;
+  document.getElementById('cpu').textContent = data.cpu;
+  document.getElementById('ram').textContent = data.ram;
+  document.getElementById('t3').textContent = data.t3_blocked;
+  document.getElementById('nat').textContent = data.nat_spared;
+  document.getElementById('mode').textContent = data.dry_run ? 'observation' : 'actif';
+  document.getElementById('logs').textContent = (data.events || []).map(e => new Date(e.ts * 1000).toISOString() + ' - ' + e.message).join('\\n');
+}
+async function sendCmd(action) {
+  const res = await fetch('/api/action', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': JETON},
+    body: JSON.stringify({action})
+  });
+  refresh();
+}
+async function sendFeedback() {
+  const payload = {
+    category: document.getElementById('fb_cat').value,
+    system_context: document.getElementById('fb_ctx').value || 'Non precise',
+    whitelisted_process: document.getElementById('fb_proc').value.trim() || null,
+    whitelisted_ip: document.getElementById('fb_ip').value.trim() || null,
+    description: document.getElementById('fb_desc').value.trim() || 'Aucune description'
+  };
+  const res = await fetch('/api/feedback', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': JETON},
+    body: JSON.stringify(payload)
+  });
+  document.getElementById('fb_status').textContent = res.ok ? 'Remarque enregistree et exception appliquee.' : 'Echec (' + res.status + ')';
+  if (res.ok) document.getElementById('fb_desc').value = '';
+  setTimeout(() => { document.getElementById('fb_status').textContent = ''; }, 4000);
+}
+setInterval(refresh, 1000);
+refresh();
+</script>
+</body>
+</html>"""
+
+
+class CrisisDashboardHandler(BaseHTTPRequestHandler):
+    server_version = "SwarmDefenseConsole/0.1"
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+    def _port_effectif(self) -> int:
+        try:
+            return int(self.server.server_address[1])
+        except (AttributeError, IndexError, TypeError, ValueError):
+            return PORT
+
+    def _host_valide(self) -> bool:
+        hote = (self.headers.get("Host") or "").strip()
+        port = self._port_effectif()
+        return hote in {f"{HOST}:{port}", f"localhost:{port}"}
+
+    def _origine_valide(self) -> bool:
+        origine = (self.headers.get("Origin") or "").strip()
+        if not origine:
+            return True
+        port = self._port_effectif()
+        return origine in {f"http://{HOST}:{port}", f"http://localhost:{port}"}
+
+    def _repondre(self, code: int, corps: bytes, type_contenu: str = "text/plain; charset=utf-8") -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", type_contenu)
+        self.send_header("Content-Length", str(len(corps)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(corps)
+
+    def do_GET(self) -> None:
+        if not self._host_valide():
+            self._repondre(403, b"Host refuse")
+            return
+        route = urlparse(self.path).path
+        if route == "/":
+            page = HTML_PAGE.replace("__CSRF_TOKEN__", JETON_CSRF)
+            self._repondre(200, page.encode("utf-8"), "text/html; charset=utf-8")
+            return
+        if route == "/api/status":
+            etat = ETAT.load()
+            if psutil is not None:
+                etat["cpu"] = round(psutil.cpu_percent(interval=None), 1)
+                etat["ram"] = round(psutil.virtual_memory().percent, 1)
+            else:
+                etat["cpu"] = None
+                etat["ram"] = None
+            self._repondre(200, json.dumps(etat, default=str).encode("utf-8"), "application/json")
+            return
+        self._repondre(404, b"introuvable")
+
+    def do_POST(self) -> None:
+        try:
+            longueur = int(self.headers.get("Content-Length", "0") or 0)
+        except ValueError:
+            longueur = -1
+        if longueur < 0:
+            self._repondre(400, b"Content-Length invalide")
+            return
+        if longueur > TAILLE_MAX_CORPS:
+            self._repondre(413, b"Corps de requete refuse")
+            return
+        corps_brut = self.rfile.read(longueur) if longueur > 0 else b""
+        if not self._host_valide():
+            self._repondre(403, b"Host refuse")
+            return
+        if not self._origine_valide():
+            self._repondre(403, b"Origine refusee")
+            return
+        jeton = (self.headers.get("X-CSRF-Token") or "").strip()
+        if not secrets.compare_digest(jeton, JETON_CSRF):
+            self._repondre(403, b"Jeton CSRF invalide")
+            return
+        if longueur <= 0:
+            self._repondre(413, b"Corps de requete refuse")
+            return
+        try:
+            corps = json.loads(corps_brut or b"{}")
+        except json.JSONDecodeError:
+            self._repondre(400, b"JSON invalide")
+            return
+        route = urlparse(self.path).path
+        if route == "/api/action":
+            action = str(corps.get("action", ""))[:64]
+            if action not in {"CUT_WAN", "RESTORE"}:
+                self._repondre(400, b"Action inconnue")
+                return
+            COMMANDE_FILE.parent.mkdir(parents=True, exist_ok=True)
+            COMMANDE_FILE.write_text(action, encoding="utf-8")
+            ETAT.push_event(f"Action manuelle demandee : {action}")
+            self._repondre(200, b"action enregistree")
+            return
+        if route == "/api/feedback":
+            GESTIONNAIRE.submit_critique(
+                category=str(corps.get("category", "TUNING_IDEA")),
+                system_context=str(corps.get("system_context", "Unknown"))[:200],
+                description=str(corps.get("description", ""))[:2000],
+                whitelisted_ip=corps.get("whitelisted_ip"),
+                whitelisted_process=corps.get("whitelisted_process"),
+            )
+            self._repondre(200, b"remarque enregistree")
+            return
+        self._repondre(404, b"introuvable")
+
+
+def build_server(host: str = HOST, port: int = PORT) -> HTTPServer:
+    return HTTPServer((host, port), CrisisDashboardHandler)
+
+
+def main() -> int:
+    serveur = build_server()
+    print(f"[WEB-CONSOLE] Console locale prete sur http://{HOST}:{PORT} (jeton CSRF actif)")
+    thread = threading.Thread(target=serveur.serve_forever, daemon=True)
+    thread.start()
+    try:
+        while True:
+            thread.join(1.0)
+    except KeyboardInterrupt:
+        print("[WEB-CONSOLE] Arret.")
+        serveur.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

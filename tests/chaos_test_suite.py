@@ -1,0 +1,657 @@
+"""Suite de scenarios adverses du pack autonomous-cyber-defense-pack.
+
+Les tests n'arretent JAMAIS un service systeme reel : les appels systeme sont
+simules. Chaque scenario verifie un comportement de securite contractuel.
+
+Execution :
+    python tests/chaos_test_suite.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+RACINE = Path(__file__).resolve().parent.parent
+TMP_PAR_DEFAUT = Path(os.environ.get("SWARM_TEST_TMP", "D:/Temp/user-temp/mammouth"))
+sys.path.insert(0, str(RACINE))
+sys.path.insert(0, str(RACINE / "python_soar"))
+
+from endurance_guard import (  # noqa: E402
+    MODE_HONEYPOT,
+    MODE_KERNEL_DROP,
+    QUARANTINE_TIERS_SECONDS,
+    ContinuousSiegeEnduranceGuard,
+    LongTermSignatureVault,
+)
+from feedback_reporter import DefenseFeedbackSystem  # noqa: E402
+from forensic_chain import TamperEvidentLedger  # noqa: E402
+from ipc_auth import IPCAuthenticator  # noqa: E402
+from service_shedder import AutonomousServiceShedder  # noqa: E402
+from state_sync import StateSync  # noqa: E402
+
+import autopilot  # noqa: E402
+
+RESULTATS: list[tuple[str, bool, str]] = []
+
+
+def scenario(numero: int, titre: str):
+    def enveloppe(fonction):
+        def executeur():
+            debut = time.perf_counter()
+            try:
+                fonction()
+            except AssertionError as erreur:
+                RESULTATS.append((f"{numero}. {titre}", False, str(erreur)))
+                print(f"[FAIL] Scenario {numero} : {titre}\n       {erreur}")
+                return False
+            except Exception as erreur:  # noqa: BLE001
+                RESULTATS.append((f"{numero}. {titre}", False, f"exception {erreur!r}"))
+                print(f"[FAIL] Scenario {numero} : {titre}\n       {erreur!r}")
+                return False
+            duree = (time.perf_counter() - debut) * 1000.0
+            RESULTATS.append((f"{numero}. {titre}", True, f"{duree:.1f} ms"))
+            print(f"[PASS] Scenario {numero} : {titre} ({duree:.1f} ms)")
+            return True
+
+        executeur.__name__ = fonction.__name__
+        return executeur
+
+    return enveloppe
+
+
+@scenario(1, "Ecriture atomique de l'etat : pas de fichier tronque pour un lecteur concurrent")
+def test_01_state_sync_atomique(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_state"
+    dossier.mkdir(parents=True, exist_ok=True)
+    sync = StateSync(dossier / "runtime_state.json")
+    sync.save({"level": 1, "events": [{"ts": time.time(), "message": "test"}]})
+    relu = sync.load()
+    assert relu["level"] == 1, "etat relu incorrect"
+    assert relu["schema_version"] == 1
+    sync.merge({"level": 3})
+    assert sync.load()["level"] == 3, "merge non persistant"
+    restants = list(dossier.glob("*.tmp"))
+    assert not restants, f"fichiers temporaires laisses : {restants}"
+
+
+@scenario(2, "Chaine forensique SHA-256 : toute alteration d'une ligne est detectee")
+def test_02_forensic_chain(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_ledger"
+    dossier.mkdir(parents=True, exist_ok=True)
+    fichier = dossier / "forensic_ledger.jsonl"
+    if fichier.exists():
+        fichier.unlink()
+    ledger = TamperEvidentLedger(fichier)
+    for index in range(5):
+        ledger.append_event(level=index, category="test", details={"i": index})
+    assert ledger.verify_integrity(), "chaine intacte devrait etre valide"
+    lignes = fichier.read_text(encoding="utf-8").splitlines()
+    charge = json.loads(lignes[2])
+    charge["details"]["i"] = 999
+    lignes[2] = json.dumps(charge, ensure_ascii=False)
+    fichier.write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    ledger_tampered = TamperEvidentLedger(fichier)
+    assert not ledger_tampered.verify_integrity(), "alteration non detectee"
+    rupture = ledger_tampered.detect_first_break()
+    assert rupture == 2, f"rupture detectee au mauvais index : {rupture}"
+
+
+@scenario(3, "IPC HMAC : signature invalide et rejeu sont rejetes")
+def test_03_ipc_hmac() -> None:
+    authentificateur = IPCAuthenticator(secret="secret-de-test-0123456789")
+    enveloppe = authentificateur.requete("CUT_WAN", cible="10.0.0.1")
+    assert authentificateur.verifier(enveloppe), "enveloppe valide refusee"
+    falsifie = dict(enveloppe)
+    falsifie["cible"] = "10.0.0.2"
+    assert not authentificateur.verifier(falsifie), "signature falsifiee acceptee"
+    assert not authentificateur.verifier({"action": "CUT_WAN"}), "enveloppe sans signature acceptee"
+    ancien = authentificateur.signer({"action": "TEST"})
+    ancien["ts"] = time.time() - 4000
+    assert not authentificateur.verifier(ancien), "message hors fenetre accepte"
+
+
+@scenario(4, "Le delestage epargne les services proteges, meme au palier L4")
+def test_04_service_shedding_whitelist(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_shedder"
+    dossier.mkdir(parents=True, exist_ok=True)
+    os.environ["SWARM_DEFENSE_CONFIG_JSON"] = json.dumps(
+        {
+            "service_shedding": {
+                "enabled": True,
+                "protected_critical_services": ["WireGuardTunnel$wg0", "postgresql-x64-16"],
+            }
+        }
+    )
+    try:
+        shedder = AutonomousServiceShedder(dry_run=False)
+        en_fonction = {
+            "SSDPSRV",
+            "WinRM",
+            "LanmanServer",
+            "EventLog",
+            "mpssvc",
+            "WireGuardTunnel$wg0",
+            "postgresql-x64-16",
+        }
+        arretes: list[str] = []
+
+        def faux_running(svc: str) -> bool:
+            return svc in en_fonction
+
+        def faux_run(cmd, **kwargs):
+            ligne = " ".join(cmd) if isinstance(cmd, list) else str(cmd)
+            for svc in tuple(en_fonction):
+                if svc in ligne and ("Stop-Service" in ligne or " stop " in ligne):
+                    arretes.append(svc)
+                    en_fonction.discard(svc)
+
+            class Resultat:
+                returncode = 0
+                stdout = "Running"
+                stderr = ""
+
+            return Resultat()
+
+        with patch.object(shedder, "_is_service_running", side_effect=faux_running), patch(
+            "service_shedder.subprocess.run", side_effect=faux_run
+        ):
+            shedder.apply_level_shedding(level=4)
+
+        assert shedder._is_protected("EventLog"), "EventLog doit etre protege en dur"
+        assert shedder._is_protected("mpssvc"), "le pare-feu Windows doit etre protege en dur"
+        assert shedder._is_protected("WireGuardTunnel$wg0"), "le VPN declare doit etre protege"
+        assert "EventLog" in en_fonction and "mpssvc" in en_fonction, "service vital arrete"
+        assert "WireGuardTunnel$wg0" in en_fonction, "VPN admin arrete"
+        assert "postgresql-x64-16" in en_fonction, "base critique arretee"
+        for attendu in ("SSDPSRV", "WinRM", "LanmanServer"):
+            assert attendu in arretes, f"service secondaire {attendu} non arrete"
+        assert set(shedder.stopped_by_us) == set(arretes), "registre incoherent avec les arrets reels"
+    finally:
+        os.environ.pop("SWARM_DEFENSE_CONFIG_JSON", None)
+
+
+@scenario(5, "Le feedback enregistre la remarque et applique l'exception locale")
+def test_05_feedback_reporter(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_feedback"
+    dossier.mkdir(parents=True, exist_ok=True)
+    systeme = DefenseFeedbackSystem(dossier)
+    systeme.submit_critique(
+        category="FALSE_POSITIVE",
+        system_context="Windows 11 + OneDrive",
+        description="OneDrive lit le fichier canary et declenche une alerte",
+        whitelisted_process="onedrive.exe",
+        whitelisted_ip="192.168.1.50",
+    )
+    exceptions = systeme.exceptions()
+    assert "onedrive.exe" in exceptions["whitelisted_processes"], "exception processus non appliquee"
+    assert "192.168.1.50" in exceptions["whitelisted_ips"], "exception IP non appliquee"
+    assert systeme.est_exception(processus="ONEDRIVE.EXE"), "recherche d'exception insensible a la casse"
+    assert systeme.feedback_log.exists(), "journal de remarques absent"
+    assert systeme.feedback_log.read_text(encoding="utf-8").strip(), "journal vide"
+
+
+@scenario(6, "Console locale : un POST sans jeton CSRF est refuse")
+def test_06_dashboard_csrf(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_dashboard"
+    dossier.mkdir(parents=True, exist_ok=True)
+    os.environ["SWARM_PACK_STATE_DIR"] = str(dossier)
+    try:
+        import importlib
+
+        import local_web_dashboard
+
+        importlib.reload(local_web_dashboard)
+        serveur = local_web_dashboard.build_server(port=19955)
+        import threading
+        import urllib.error
+        import urllib.request
+
+        thread = threading.Thread(target=serveur.serve_forever, daemon=True)
+        thread.start()
+        try:
+            requete = urllib.request.Request(
+                "http://127.0.0.1:19955/api/action",
+                data=json.dumps({"action": "CUT_WAN"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                urllib.request.urlopen(requete, timeout=5)
+                raise AssertionError("POST sans jeton CSRF accepte")
+            except urllib.error.HTTPError as erreur:
+                assert erreur.code == 403, f"code inattendu : {erreur.code}"
+
+            requete = urllib.request.Request(
+                "http://127.0.0.1:19955/api/action",
+                data=json.dumps({"action": "CUT_WAN"}).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-CSRF-Token": local_web_dashboard.JETON_CSRF,
+                    "Host": "127.0.0.1:19955",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(requete, timeout=5) as reponse:
+                assert reponse.status == 200, f"POST valide refuse : {reponse.status}"
+            assert (dossier / "manual_override.cmd").read_text(encoding="utf-8") == "CUT_WAN"
+        finally:
+            serveur.shutdown()
+            serveur.server_close()
+    finally:
+        os.environ.pop("SWARM_PACK_STATE_DIR", None)
+
+
+@scenario(7, "Endurance siege continu : 200 000 IP sans fuite memoire, back-off et Kernel DROP")
+def test_07_endurance_siege() -> None:
+    plafond = 65536
+    garde = ContinuousSiegeEnduranceGuard(max_entries=plafond, honeypot_max_conns=500)
+    for index in range(200000):
+        ip = f"10.{(index >> 16) & 255}.{(index >> 8) & 255}.{index & 255}"
+        garde.register_quarantine(ip, active_honeypot_conns=100)
+    assert len(garde.active_quarantines) == plafond, f"fuite memoire : {len(garde.active_quarantines)}"
+    assert len(garde.offense_history) == plafond, f"historique non borne : {len(garde.offense_history)}"
+
+    recidiviste = "198.51.100.42"
+    premier = garde.register_quarantine(recidiviste, active_honeypot_conns=50)
+    assert premier["ttl_seconds"] == QUARANTINE_TIERS_SECONDS[0], "premier palier de quarantaine incorrect"
+    assert premier["mode"] == MODE_HONEYPOT, "premier passage en honeypot incorrect"
+    second = garde.register_quarantine(recidiviste, active_honeypot_conns=50)
+    assert second["ttl_seconds"] == QUARANTINE_TIERS_SECONDS[1], "second palier incorrect"
+    assert second["mode"] == MODE_KERNEL_DROP, "bascule Kernel DROP absente a la recidive"
+    troisieme = garde.register_quarantine(recidiviste, active_honeypot_conns=50)
+    assert troisieme["ttl_seconds"] == QUARANTINE_TIERS_SECONDS[2], "troisieme palier incorrect"
+
+    sous_charge = garde.register_quarantine("203.0.113.99", active_honeypot_conns=550)
+    assert sous_charge["mode"] == MODE_KERNEL_DROP, "bascule Kernel DROP absente sous saturation honeypot"
+
+
+@scenario(8, "Rehabilitation : seules les quarantaines expirees sont liberees")
+def test_08_rehabilitation() -> None:
+    garde = ContinuousSiegeEnduranceGuard(max_entries=1024, honeypot_max_conns=500)
+    expiree = garde.register_quarantine("192.0.2.1")
+    garde.active_quarantines["192.0.2.1"] = time.time() - 10
+    garde.register_quarantine("192.0.2.2")
+    liberees = garde.pop_expired_quarantines()
+    assert liberees == ["192.0.2.1"], f"liberation incorrecte : {liberees}"
+    assert "192.0.2.2" in garde.active_quarantines, "quarantaine valide prematurely liberee"
+    assert expiree["ttl_seconds"] > 0
+
+
+@scenario(9, "Double memoire : IP oubliee 24 h max, signature d'outil gardee 180 jours")
+def test_09_double_memoire(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_signatures"
+    dossier.mkdir(parents=True, exist_ok=True)
+    coffre = LongTermSignatureVault(dossier / "permanent_signatures.json")
+    assert QUARANTINE_TIERS_SECONDS[-1] == 86400, "la duree maximale d'IP doit rester 24 h"
+    assert coffre.ban_attacker_signature("e7d705a3286e19ea42f587b344ee6865"), "signature refusee a tort"
+    assert coffre.is_known_attacker_tool("e7d705a3286e19ea42f587b344ee6865"), "signature non reconnue"
+    assert not coffre.ban_attacker_signature("t13d1500_chrome"), "signature navigateur generique acceptee"
+    assert not coffre.is_known_attacker_tool("t13d1500_chrome"), "navigateur marque comme attaquant"
+    recharge = LongTermSignatureVault(dossier / "permanent_signatures.json")
+    assert recharge.is_known_attacker_tool("e7d705a3286e19ea42f587b344ee6865"), "signature perdue"
+
+
+@scenario(10, "Rotation forensique : archives compressees et chaine continue")
+def test_10_rotation_forensique(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_rotation"
+    dossier.mkdir(parents=True, exist_ok=True)
+    fichier = dossier / "forensic_ledger.jsonl"
+    for ancien in dossier.glob("forensic_ledger*"):
+        ancien.unlink()
+    ledger = TamperEvidentLedger(fichier, max_bytes=2048, max_archives=3)
+    for index in range(40):
+        ledger.append_event(level=index % 4, category="siege", details={"i": index})
+    archives = list(dossier.glob("forensic_ledger_*.jsonl.gz"))
+    assert archives, "aucune archive creee"
+    assert ledger.verify_integrity(), "chaine rompue apres rotation"
+    assert len(archives) <= 3, f"archives non purgees : {len(archives)}"
+    fichier.write_text(fichier.read_text(encoding="utf-8") + '{"entry_hash": "faux"}\n', encoding="utf-8")
+    ledger_tampered = TamperEvidentLedger(fichier, max_bytes=2048, max_archives=3)
+    assert not ledger_tampered.verify_integrity(), "alteration non detectee apres rotation"
+
+
+@scenario(11, "Depots : les quatre briques sont enumeratees et le mode hors-ligne ne lance rien")
+def test_11_repositories_hors_ligne(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_repositories"
+    dossier.mkdir(parents=True, exist_ok=True)
+    config = {
+        "repositories": {
+            "enabled": False,
+            "core": {"path": str(dossier / "core"), "url": "https://example.invalid/core"},
+            "edge": {"path": str(dossier / "edge"), "url": "https://example.invalid/edge"},
+            "audit": {"path": str(dossier / "audit"), "url": "https://example.invalid/audit"},
+            "fuzzer": {"path": str(dossier / "fuzzer"), "url": "https://example.invalid/fuzzer"},
+        }
+    }
+    superviseur = autopilot.Superviseur(config)
+    with patch.object(autopilot.subprocess, "run", side_effect=AssertionError("appel reseau interdit")):
+        resultat = superviseur.preparer_depots()
+    assert set(resultat) == {"core", "edge", "audit", "fuzzer"}, f"depots non exhaustifs : {resultat}"
+    assert all("hors-ligne" in valeur for valeur in resultat.values()), f"mode hors-ligne : {resultat}"
+
+
+@scenario(12, "Configuration : le repli YAML sans PyYAML preserve les dictionnaires et listes imbriques")
+def test_12_yaml_simple(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_yaml"
+    dossier.mkdir(parents=True, exist_ok=True)
+    fichier = dossier / "config.yaml"
+    fichier.write_text(
+        "system:\n"
+        "  dry_run: true\n"
+        "repositories:\n"
+        "  enabled: false\n"
+        "  core:\n"
+        "    path: D:/Code/core\n"
+        "network_protection:\n"
+        "  allowed_public_ports: [80, 443, 8080]\n"
+        "service_shedding:\n"
+        "  protected_critical_services:\n"
+        "    - EventLog\n"
+        "    - BFE\n",
+        encoding="utf-8",
+    )
+    charge = autopilot._yaml_simple(fichier)
+    assert charge["system"]["dry_run"] is True
+    assert charge["repositories"]["core"]["path"] == "D:/Code/core"
+    assert charge["network_protection"]["allowed_public_ports"] == [80, 443, 8080]
+    assert charge["service_shedding"]["protected_critical_services"] == ["EventLog", "BFE"]
+
+
+@scenario(13, "Services : les points d'entree reels des quatre briques sont exposes")
+def test_13_points_entree_quatre_briques(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_services"
+    chemins = {
+        "core": dossier / "core",
+        "edge": dossier / "edge",
+        "audit": dossier / "audit",
+        "fuzzer": dossier / "fuzzer",
+    }
+    entrees = {
+        "core": chemins["core"] / "swarm_defense" / "cli.py",
+        "edge_honeypot": chemins["edge"] / "python_soar" / "honeypot.py",
+        "edge_soar_bridge": chemins["edge"] / "python_soar" / "soar_bridge.py",
+        "audit": chemins["audit"] / "audit_win11.py",
+        "fuzzer": chemins["fuzzer"] / "swarm_redteam" / "fuzzer.py",
+    }
+    for chemin in entrees.values():
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        chemin.write_text("# point d'entree\n", encoding="utf-8")
+    superviseur = autopilot.Superviseur(
+        {
+            "repositories": {
+                "enabled": False,
+                "core": {"path": str(chemins["core"])},
+                "edge": {"path": str(chemins["edge"])},
+                "audit": {"path": str(chemins["audit"])},
+                "fuzzer": {"path": str(chemins["fuzzer"])},
+            }
+        }
+    )
+    services = superviseur.services_geres()
+    for nom in ("core_engine", "edge_honeypot", "edge_soar_bridge", "win11_audit", "redteam_fuzzer"):
+        assert nom in services, f"point d'entree absent : {nom}"
+        assert services[nom]["present"] is True, f"point d'entree non detecte : {nom}"
+    assert services["core_engine"]["continuous"] is False
+    assert services["win11_audit"]["continuous"] is False
+    assert services["redteam_fuzzer"]["continuous"] is False
+
+
+@scenario(14, "Watchdog : les commandes one-shot ne sont pas supervisees et la priorite enfant est reduite")
+def test_14_watchdog_priorite() -> None:
+    import ctypes
+    import subprocess
+
+    if os.name == "nt":
+        constante = 0x00004000
+        noyau = ctypes.windll.kernel32
+        noyau.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        noyau.OpenProcess.restype = ctypes.c_void_p
+        noyau.GetPriorityClass.argtypes = [ctypes.c_void_p]
+        noyau.GetPriorityClass.restype = ctypes.c_ulong
+        noyau.CloseHandle.argtypes = [ctypes.c_void_p]
+    else:
+        constante = 10
+
+    enfant = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(10)"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        autopilot._appliquer_priorite_below_normal(enfant.pid)
+        if os.name == "nt":
+            handle = noyau.OpenProcess(0x1000, False, enfant.pid)
+            assert handle, "handle du processus enfant indisponible"
+            try:
+                priorite = int(noyau.GetPriorityClass(handle))
+            finally:
+                noyau.CloseHandle(handle)
+            assert priorite == constante, f"priorite Windows incorrecte : {priorite}"
+        else:
+            priorite = os.getpriority(os.PRIO_PROCESS, enfant.pid)
+            assert priorite == constante, f"priorite POSIX incorrecte : {priorite}"
+    finally:
+        enfant.terminate()
+        try:
+            enfant.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            enfant.kill()
+            enfant.wait(timeout=3)
+
+
+@scenario(15, "Recalibration : un seul cycle par fenetre et degradation propre si l'outil est absent")
+def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_recalibration"
+    dossier.mkdir(parents=True, exist_ok=True)
+    superviseur = autopilot.Superviseur(
+        {
+            "system": {"recalibration_window_hours": 24},
+            "repositories": {
+                "enabled": False,
+                "core": {"path": str(dossier / "core")},
+            },
+        }
+    )
+    superviseur.dernier_recalibrage = 0.0
+    premier = superviseur.cycle_recalibration()
+    assert premier is not None, "cycle de recalibration non declenche"
+    assert premier["code"] is None
+    assert "absent" in str(premier.get("note", "")).lower()
+    second = superviseur.cycle_recalibration()
+    assert second is None, "deuxieme cycle declenche dans la meme fenetre"
+
+
+@scenario(16, "Fuzzing IPC : les mutations d'enveloppe sont rejetees sauf la signature originale")
+def test_16_fuzzing_ipc() -> None:
+    authentificateur = IPCAuthenticator(secret="secret-de-fuzzing-0123456789")
+    originale = authentificateur.requete("ESCALATE", level=3, target_ip="203.0.113.10")
+    assert authentificateur.verifier(originale)
+    mutations = [
+        {**originale, "level": 4},
+        {**originale, "target_ip": "198.51.100.5"},
+        {**originale, "nonce": "0" * 32},
+        {**originale, "sig": "0" * 64},
+    ]
+    for mutation in mutations:
+        assert not authentificateur.verifier(mutation), "mutation IPC acceptee"
+
+
+@scenario(17, "NAT et canary : les seuils restent declares, jamais appliques implicitement")
+def test_17_nat_canary(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_nat_canary"
+    edge = dossier / "edge"
+    binaire = edge / "rust_agent" / "target" / "release" / "win_swarm_actuator.exe"
+    binaire.parent.mkdir(parents=True, exist_ok=True)
+    binaire.write_bytes(b"fake")
+    superviseur = autopilot.Superviseur(
+        {
+            "network_protection": {"nat_entropy_threshold": 1.2},
+            "repositories": {
+                "enabled": False,
+                "edge": {"path": str(edge)},
+            },
+        }
+    )
+    assert superviseur.config["network_protection"]["nat_entropy_threshold"] == 1.2
+    services = superviseur.services_geres()
+    assert services["edge_canary_tripwire"]["present"] is True
+    assert services["edge_canary_tripwire"]["autostart"] is False
+    assert services["edge_canary_tripwire"]["requires_explicit"] is True
+
+
+@scenario(18, "Escalade L1-L4 : les quatre paliers existent et les services critiques restent proteges")
+def test_18_escalade_l1_l4() -> None:
+    from service_shedder import HARDCODED_CORE_PROTECTION, SHEDDING_POLICY
+
+    assert set(SHEDDING_POLICY) == {1, 2, 3, 4}
+    protections = {nom.lower() for nom in HARDCODED_CORE_PROTECTION}
+    for critique in ("eventlog", "bfe", "mpssvc", "remote registry", "w32time"):
+        assert critique in protections, f"service critique non protege : {critique}"
+
+
+@scenario(19, "Watchdog : un enfant qui quitte immediatement est signale au lieu d'etre declare demarre")
+def test_19_watchdog_echec_demarrage_rapide() -> None:
+    class FauxProcess:
+        pid = 424242
+        returncode = 3
+
+        def poll(self):
+            return 3
+
+        def wait(self, timeout=None):
+            return 3
+
+        def terminate(self):
+            return None
+
+        def kill(self):
+            return None
+
+    class SuperviseurTest(autopilot.Superviseur):
+        def services_geres(self):
+            return {
+                "fake_service": {
+                    "name": "fake_service",
+                    "repository": "test",
+                    "path": "fake",
+                    "present": True,
+                    "command": ["fake"],
+                    "cwd": str(RACINE),
+                    "continuous": True,
+                    "autostart": True,
+                    "requires_explicit": False,
+                    "module": None,
+                    "repo_root": str(RACINE),
+                }
+            }
+
+    superviseur = SuperviseurTest({"repositories": {"enabled": False}})
+    with patch.object(autopilot.subprocess, "Popen", return_value=FauxProcess()):
+        actions = superviseur.cycle_watchdog()
+    assert len(actions) == 1, f"action inattendue : {actions}"
+    assert actions[0]["action"] == "echec_demarrage_rapide", f"echec non signale : {actions[0]}"
+    assert actions[0]["code"] == 3, f"code de sortie absent : {actions[0]}"
+    assert "fake_service" not in superviseur.processus, "enfant mort conserve dans le registre"
+
+
+@scenario(20, "Lanceur : les modules des depots sont importables meme avec un interpreteur en mode isole")
+def test_20_lanceur_import_module() -> None:
+    env = dict(os.environ)
+    env["SWARM_PACK_REPO"] = str(RACINE)
+    env["SWARM_PACK_MODULE"] = "pack_selftest"
+    resultat = subprocess.run(
+        [sys.executable, str(RACINE / "pack_launcher.py")],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+        check=False,
+    )
+    assert resultat.returncode == 0, f"lanceur en echec : {resultat.stderr[-800:]}"
+    assert "PACK_SELFTEST_OK" in resultat.stdout, "sortie du module absente"
+
+    superviseur = autopilot.Superviseur(
+        {"repositories": {"enabled": False}, "system": {"dry_run": True}}
+    )
+    services = superviseur.services_geres()
+    for nom in ("core_engine", "edge_honeypot", "edge_soar_bridge", "redteam_fuzzer"):
+        service = services[nom]
+        assert service["module"], f"module absent pour {nom}"
+        assert service["command"][1].endswith("pack_launcher.py"), f"lanceur absent pour {nom}"
+        env_service = superviseur.environnement_service(service)
+        assert env_service["SWARM_PACK_REPO"] == service["repo_root"]
+        assert env_service["SWARM_PACK_MODULE"] == service["module"]
+        assert env_service["SWARM_DRY_RUN"] == "1"
+
+
+@scenario(21, "Smoke core : la commande one-shot configuree s'execute reellement sans erreur")
+def test_21_smoke_core_executable() -> None:
+    superviseur = autopilot.Superviseur(autopilot.charger_config())
+    service = superviseur.services_geres()["core_engine"]
+    if not service["present"]:
+        raise AssertionError("depot core absent : commande non verifiable sur cette machine")
+    env = superviseur.environnement_service(service)
+    resultat = subprocess.run(
+        service["command"],
+        cwd=service["cwd"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    assert resultat.returncode == 0, (
+        f"smoke core en echec (code {resultat.returncode}) : {resultat.stderr[-800:]}"
+    )
+
+
+def main() -> int:
+    print("=" * 74)
+    print("  SWARM DEFENSE - SUITE DE SCENARIOS ADVERSES")
+    print("=" * 74)
+    for numero in range(1, 22):
+        globals()[f"test_{numero:02d}_" + _suffixe(numero)]()
+    print("-" * 74)
+    reussis = sum(1 for _, ok, _ in RESULTATS if ok)
+    print(f"  RESULTAT : {reussis}/{len(RESULTATS)} scenarios PASS")
+    for titre, ok, detail in RESULTATS:
+        print(f"   {'PASS' if ok else 'FAIL'}  {titre}  ({detail})")
+    print("=" * 74)
+    return 0 if reussis == len(RESULTATS) else 1
+
+
+def _suffixe(numero: int) -> str:
+    noms = {
+        1: "state_sync_atomique",
+        2: "forensic_chain",
+        3: "ipc_hmac",
+        4: "service_shedding_whitelist",
+        5: "feedback_reporter",
+        6: "dashboard_csrf",
+        7: "endurance_siege",
+        8: "rehabilitation",
+        9: "double_memoire",
+        10: "rotation_forensique",
+        11: "repositories_hors_ligne",
+        12: "yaml_simple",
+        13: "points_entree_quatre_briques",
+        14: "watchdog_priorite",
+        15: "recalibration_fenetre",
+        16: "fuzzing_ipc",
+        17: "nat_canary",
+        18: "escalade_l1_l4",
+        19: "watchdog_echec_demarrage_rapide",
+        20: "lanceur_import_module",
+        21: "smoke_core_executable",
+    }
+    return noms[numero]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

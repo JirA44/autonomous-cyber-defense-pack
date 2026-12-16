@@ -1,0 +1,57 @@
+system:
+  dry_run: true
+  rolling_recalibration_hours: 24
+  recalibration_window_hours: 24
+  watchdog_interval_seconds: 2.0
+  max_restarts_per_minute: 10
+  # 8899 est occupe par defaut sur la machine hote par un autre service local :
+  # le pack utilise 8898 pour le honeypot (loopback uniquement).
+  soar_honeypot_port: 8898
+  soar_actuator_port: 9944
+
+repositories:
+  enabled: false
+  core:
+    path: "D:/Code/isp-ai-swarm-defense"
+    url: "https://github.com/JirA44/isp-ai-swarm-defense"
+  edge:
+    path: "D:/Code/win-edge-soar"
+    url: "https://github.com/JirA44/win-edge-soar"
+  audit:
+    path: "D:/Code/win11-sec-audit"
+    url: "https://github.com/JirA44/win11-sec-audit"
+  fuzzer:
+    path: "D:/Code/swarm-redteam-fuzzer"
+    url: "https://github.com/JirA44/swarm-redteam-fuzzer"
+
+network_protection:
+  allowed_public_ports: [80, 443, 8080]
+  quarantine_ttl_seconds: 180
+  nat_entropy_threshold: 1.2
+
+containment_thresholds:
+  escalation_window_seconds: 10.0
+  max_outbound_mb_per_sec: 150
+  enable_canary_tripwire: true
+  trusted_processes: []
+  trusted_folders: []
+
+service_shedding:
+  enabled: true
+  protected_critical_services:
+    - "EventLog"
+    - "BFE"
+    - "mpssvc"
+    - "RemoteRegistry"
+    - "W32Time"
+
+siem_telemetry:
+  enabled: false
+  syslog_host: "127.0.0.1"
+  syslog_port: 514
+  environment_name: "prod-edge"
+
+dashboard:
+  host: "127.0.0.1"
+  port: 9955
+  state_dir: "D:/Temp/mammouth/autodefs/pack"

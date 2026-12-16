@@ -1,0 +1,809 @@
+"""Pack autonome de cyberdefense — superviseur maître.
+
+Responsabilités : détecter l'OS, préparer les dépôts, démarrer les boucliers,
+les surveiller, recalibrer périodiquement et journaliser chaque décision.
+Le superviseur n'exécute jamais de confinement lui-même : l'actuateur reste
+responsable et applique son propre mode observation (dry_run).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+BASE_DIR = Path(__file__).resolve().parent
+IS_WINDOWS = platform.system() == "Windows"
+STATE_DIR = Path(os.environ.get("SWARM_PACK_STATE_DIR", r"D:\Temp\mammouth\autodefs\pack"))
+LOG_PATH = STATE_DIR / "autopilot.jsonl"
+SECRET_PATH = STATE_DIR / "ipc_secret.key"
+
+DEFAULT_CONFIG: dict[str, Any] = {
+    "system": {
+        "dry_run": True,
+        "rolling_recalibration_hours": 24,
+        "recalibration_window_hours": 24,
+        "watchdog_interval_seconds": 2.0,
+        "max_restarts_per_minute": 10,
+        "state_dir": str(STATE_DIR),
+        "soar_honeypot_port": 8898,
+        "soar_actuator_port": 9944,
+    },
+    "repositories": {
+        "enabled": False,
+        "core": {
+            "path": "D:/Code/isp-ai-swarm-defense",
+            "url": "https://github.com/JirA44/isp-ai-swarm-defense",
+        },
+        "edge": {
+            "path": "D:/Code/win-edge-soar",
+            "url": "https://github.com/JirA44/win-edge-soar",
+        },
+        "audit": {
+            "path": "D:/Code/win11-sec-audit",
+            "url": "https://github.com/JirA44/win11-sec-audit",
+        },
+        "fuzzer": {
+            "path": "D:/Code/swarm-redteam-fuzzer",
+            "url": "https://github.com/JirA44/swarm-redteam-fuzzer",
+        },
+    },
+    "network_protection": {
+        "allowed_public_ports": [80, 443, 8080],
+        "quarantine_ttl_seconds": 180,
+        "nat_entropy_threshold": 1.2,
+    },
+    "containment_thresholds": {
+        "escalation_window_seconds": 10.0,
+        "max_outbound_mb_per_sec": 150,
+        "enable_canary_tripwire": True,
+        "trusted_processes": [],
+        "trusted_folders": [],
+    },
+    "service_shedding": {
+        "enabled": True,
+        "protected_critical_services": [
+            "EventLog",
+            "BFE",
+            "mpssvc",
+            "RemoteRegistry",
+            "W32Time",
+        ],
+    },
+    "siem_telemetry": {
+        "enabled": False,
+        "syslog_host": "127.0.0.1",
+        "syslog_port": 514,
+        "environment_name": "prod-edge",
+    },
+    "dashboard": {
+        "host": "127.0.0.1",
+        "port": 9955,
+        "state_dir": str(STATE_DIR),
+    },
+}
+
+SEUIL_RESTARTS_PAR_MINUTE = 10
+TAILLE_SECRET = 32
+NOMS_DEPOTS = ("core", "edge", "audit", "fuzzer")
+
+
+def _fusionProfonde(base: dict[str, Any], surcharge: dict[str, Any]) -> dict[str, Any]:
+    resultat = dict(base)
+    for cle, valeur in surcharge.items():
+        if isinstance(valeur, dict) and isinstance(resultat.get(cle), dict):
+            resultat[cle] = _fusionProfonde(resultat[cle], valeur)
+        else:
+            resultat[cle] = valeur
+    return resultat
+
+
+def _valeur_yaml(valeur: str) -> Any:
+    valeur = valeur.strip()
+    if valeur.startswith("[") and valeur.endswith("]"):
+        interieur = valeur[1:-1].strip()
+        if not interieur:
+            return []
+        return [_valeur_yaml(item.strip()) for item in interieur.split(",")]
+    if valeur.lower() in {"true", "yes"}:
+        return True
+    if valeur.lower() in {"false", "no"}:
+        return False
+    if valeur.lower() in {"null", "none", "~"}:
+        return None
+    if len(valeur) >= 2 and valeur[0] == valeur[-1] and valeur[0] in {'"', "'"}:
+        return valeur[1:-1]
+    try:
+        return int(valeur)
+    except ValueError:
+        pass
+    try:
+        return float(valeur)
+    except ValueError:
+        pass
+    return valeur
+
+
+def _sans_comment(ligne: str) -> str:
+    resultat: list[str] = []
+    guillemet: str | None = None
+    for index, caractere in enumerate(ligne):
+        if caractere in {'"', "'"}:
+            if guillemet is None:
+                guillemet = caractere
+            elif guillemet == caractere:
+                guillemet = None
+        if caractere == "#" and guillemet is None and (index == 0 or ligne[index - 1].isspace()):
+            break
+        resultat.append(caractere)
+    return "".join(resultat).rstrip()
+
+
+def _bloc_yaml(lignes: list[tuple[int, str]], index: int, indentation: int) -> tuple[Any, int]:
+    if index >= len(lignes):
+        return {}, index
+    if lignes[index][1].startswith("- ") or lignes[index][1] == "-":
+        elements: list[Any] = []
+        while index < len(lignes):
+            niveau, contenu = lignes[index]
+            if niveau < indentation:
+                break
+            if niveau > indentation:
+                break
+            if not (contenu.startswith("- ") or contenu == "-"):
+                break
+            valeur = contenu[1:].strip()
+            if not valeur:
+                if index + 1 < len(lignes) and lignes[index + 1][0] > indentation:
+                    element, index = _bloc_yaml(lignes, index + 1, lignes[index + 1][0])
+                else:
+                    element = None
+                    index += 1
+            elif ":" in valeur and not valeur.startswith(('"', "'")):
+                cle, _, contenu_valeur = valeur.partition(":")
+                element = {cle.strip(): _valeur_yaml(contenu_valeur)}
+                index += 1
+            else:
+                element = _valeur_yaml(valeur)
+                index += 1
+            elements.append(element)
+        return elements, index
+
+    resultat: dict[str, Any] = {}
+    while index < len(lignes):
+        niveau, contenu = lignes[index]
+        if niveau < indentation:
+            break
+        if niveau > indentation:
+            break
+        cle, separateur, valeur = contenu.partition(":")
+        if not separateur:
+            index += 1
+            continue
+        cle = cle.strip()
+        valeur = valeur.strip()
+        if valeur:
+            resultat[cle] = _valeur_yaml(valeur)
+            index += 1
+            continue
+        if index + 1 < len(lignes) and lignes[index + 1][0] > indentation:
+            enfant, index = _bloc_yaml(lignes, index + 1, lignes[index + 1][0])
+            resultat[cle] = enfant
+        else:
+            resultat[cle] = {}
+            index += 1
+    return resultat, index
+
+
+def _yaml_simple(chemin: Path) -> dict[str, Any]:
+    """Lecteur YAML minimal pour dictionnaires, listes et scalaires usuels."""
+    lignes: list[tuple[int, str]] = []
+    for ligne_brute in chemin.read_text(encoding="utf-8").splitlines():
+        ligne = _sans_comment(ligne_brute)
+        if not ligne.strip():
+            continue
+        indentation = len(ligne) - len(ligne.lstrip(" "))
+        lignes.append((indentation, ligne.strip()))
+    if not lignes:
+        return {}
+    charge, _ = _bloc_yaml(lignes, 0, lignes[0][0])
+    return charge if isinstance(charge, dict) else {}
+
+
+def _yaml_vers_dict(chemin: Path) -> dict[str, Any]:
+    try:
+        import yaml  # type: ignore
+
+        with chemin.open("r", encoding="utf-8") as flux:
+            charge = yaml.safe_load(flux) or {}
+        return charge if isinstance(charge, dict) else {}
+    except ImportError:
+        return _yaml_simple(chemin)
+    except OSError:
+        return {}
+    except (AttributeError, TypeError, ValueError):
+        return _yaml_simple(chemin)
+
+
+def charger_config(chemin: Path | None = None) -> dict[str, Any]:
+    """Charge config.yaml et le fusionne avec les valeurs par defaut."""
+    cible = chemin or (BASE_DIR / "config.yaml")
+    surcharge = _yaml_vers_dict(cible) if cible.exists() else {}
+    return _fusionProfonde(DEFAULT_CONFIG, surcharge)
+
+
+def ecrire_journal(evenement: str, **details: Any) -> None:
+    """Ajoute une entree JSONL dans le journal du superviseur."""
+    entree = {
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "event": evenement,
+        **details,
+    }
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with LOG_PATH.open("a", encoding="utf-8") as flux:
+            flux.write(json.dumps(entree, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def secret_ipc() -> str:
+    """Retourne le secret HMAC partage, en le creant au premier demarrage."""
+    try:
+        if SECRET_PATH.exists():
+            contenu = SECRET_PATH.read_text(encoding="utf-8").strip()
+            if contenu:
+                return contenu
+    except OSError:
+        pass
+    valeur = secrets.token_hex(TAILLE_SECRET)
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        SECRET_PATH.write_text(valeur, encoding="utf-8")
+        os.chmod(SECRET_PATH, 0o600)
+    except OSError:
+        pass
+    ecrire_journal("ipc_secret_created", path=str(SECRET_PATH))
+    return valeur
+
+
+def _appliquer_priorite_below_normal(pid: int) -> bool:
+    """Reduit la priorite CPU d'un enfant et retourne le succes."""
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            noyau = ctypes.windll.kernel32
+            noyau.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+            noyau.OpenProcess.restype = ctypes.c_void_p
+            noyau.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+            noyau.SetPriorityClass.restype = ctypes.c_int
+            noyau.CloseHandle.argtypes = [ctypes.c_void_p]
+            noyau.CloseHandle.restype = ctypes.c_int
+            handle = noyau.OpenProcess(0x00000200 | 0x00001000, False, int(pid))
+            if not handle:
+                return False
+            try:
+                return bool(noyau.SetPriorityClass(handle, 0x00004000))
+            finally:
+                noyau.CloseHandle(handle)
+        except (AttributeError, OSError, TypeError, ValueError):
+            return False
+    try:
+        os.setpriority(os.PRIO_PROCESS, int(pid), 10)
+        return True
+    except (AttributeError, OSError, PermissionError):
+        return False
+
+
+class Superviseur:
+    """Superviseur des boucliers : demarrage, surveillance, recalibration."""
+
+    def __init__(self, config: dict[str, Any]) -> None:
+        self.config = config
+        self.processus: dict[str, subprocess.Popen[bytes]] = {}
+        self.dernier_recalibrage = time.time()
+        self.restarts: dict[str, list[float]] = {}
+        self._verrou_recalibration = threading.Lock()
+
+    def chemin_depot(self, nom: str) -> Path:
+        bloc = (self.config.get("repositories", {}) or {}).get(nom, {}) or {}
+        return Path(str(bloc.get("path", "")).strip()).expanduser()
+
+    def bloc_depot(self, nom: str) -> dict[str, Any]:
+        bloc = (self.config.get("repositories", {}) or {}).get(nom, {}) or {}
+        return bloc if isinstance(bloc, dict) else {}
+
+    def noms_depots_configures(self) -> list[str]:
+        """Retourne les depots configures dans un ordre deterministe."""
+        section = self.config.get("repositories", {}) or {}
+        if not isinstance(section, dict):
+            return []
+        noms = [nom for nom in NOMS_DEPOTS if isinstance(section.get(nom), dict)]
+        noms.extend(
+            str(nom)
+            for nom in section
+            if str(nom) not in {"enabled", *NOMS_DEPOTS} and isinstance(section.get(nom), dict)
+        )
+        return noms
+
+    def preparer_depots(self) -> dict[str, str]:
+        """Prepare tous les depots configures sans action hors-ligne."""
+        resultat: dict[str, str] = {}
+        section = self.config.get("repositories", {}) or {}
+        if not isinstance(section, dict):
+            return resultat
+        noms = self.noms_depots_configures()
+        if not section.get("enabled", False):
+            for nom in noms:
+                resultat[nom] = "hors-ligne (repositories.enabled=false)"
+            return resultat
+        for nom in noms:
+            bloc = self.bloc_depot(nom)
+            chemin = Path(str(bloc.get("path", "")).strip()).expanduser()
+            url = str(bloc.get("url", "")).strip()
+            if not str(chemin) or str(chemin) == ".":
+                resultat[nom] = "ignore (chemin vide)"
+                continue
+            if chemin.exists():
+                resultat[nom] = "present (conserve tel quel, aucun pull automatique)"
+                continue
+            if not url.startswith("https://") and not url.startswith("git@"):
+                resultat[nom] = "absent, clone impossible (url invalide)"
+                ecrire_journal("depot_absent", depot=nom, path=str(chemin))
+                continue
+            try:
+                code = subprocess.run(
+                    ["git", "clone", "--depth", "1", url, str(chemin)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ).returncode
+            except OSError as erreur:
+                resultat[nom] = f"clone echoue ({erreur})"
+                ecrire_journal("depot_clone", depot=nom, path=str(chemin), error=str(erreur))
+                continue
+            resultat[nom] = "clone" if code == 0 else f"clone echoue (code {code})"
+            ecrire_journal("depot_clone", depot=nom, path=str(chemin), code=code)
+        return resultat
+
+    def _service(
+        self,
+        *,
+        repository: str,
+        nom: str,
+        chemin: Path,
+        commande: list[str],
+        cwd: Path,
+        continuous: bool,
+        autostart: bool,
+        requires_explicit: bool = False,
+        module: str | None = None,
+    ) -> dict[str, Any]:
+        return {
+            "name": nom,
+            "repository": repository,
+            "path": str(chemin),
+            "present": chemin.is_file(),
+            "command": commande,
+            "cwd": str(cwd),
+            "continuous": continuous,
+            "autostart": autostart,
+            "requires_explicit": requires_explicit,
+            "module": module,
+            "repo_root": str(self.chemin_depot(repository)),
+        }
+
+    def services_geres(self) -> dict[str, dict[str, Any]]:
+        """Expose les points d'entree reels des quatre briques."""
+        python = sys.executable
+        lanceur = str(BASE_DIR / "pack_launcher.py")
+        services: dict[str, dict[str, Any]] = {}
+        core = self.chemin_depot("core")
+        entree_core = core / "swarm_defense" / "cli.py"
+        services["core_engine"] = self._service(
+            repository="core",
+            nom="core_engine",
+            chemin=entree_core,
+            commande=[
+                python,
+                lanceur,
+                "--sessions",
+                "200",
+                "--no-plots",
+                "--out",
+                str(STATE_DIR / "core-smoke"),
+            ],
+            cwd=core,
+            continuous=False,
+            autostart=False,
+            module="swarm_defense.cli",
+        )
+
+        edge = self.chemin_depot("edge")
+        entree_honeypot = edge / "python_soar" / "honeypot.py"
+        services["edge_honeypot"] = self._service(
+            repository="edge",
+            nom="edge_honeypot",
+            chemin=entree_honeypot,
+            commande=[python, lanceur],
+            cwd=edge,
+            continuous=True,
+            autostart=True,
+            module="python_soar.honeypot",
+        )
+        entree_bridge = edge / "python_soar" / "soar_bridge.py"
+        commande_bridge = [python, lanceur]
+        if not self.config.get("system", {}).get("dry_run", True):
+            commande_bridge.append("--enforce")
+        services["edge_soar_bridge"] = self._service(
+            repository="edge",
+            nom="edge_soar_bridge",
+            chemin=entree_bridge,
+            commande=commande_bridge,
+            cwd=edge,
+            continuous=True,
+            autostart=True,
+            module="python_soar.soar_bridge",
+        )
+        if IS_WINDOWS:
+            binaire = edge / "rust_agent" / "target" / "release" / "win_swarm_actuator.exe"
+        else:
+            binaire = edge / "rust_linux_agent" / "target" / "release" / "linux_swarm_actuator"
+        services["edge_rust_actuator"] = self._service(
+            repository="edge",
+            nom="edge_rust_actuator",
+            chemin=binaire,
+            commande=[str(binaire), "actuator"],
+            cwd=binaire.parent,
+            continuous=True,
+            autostart=True,
+        )
+        services["edge_canary_tripwire"] = self._service(
+            repository="edge",
+            nom="edge_canary_tripwire",
+            chemin=binaire,
+            commande=[str(binaire), "canary"],
+            cwd=binaire.parent,
+            continuous=True,
+            autostart=False,
+            requires_explicit=True,
+        )
+
+        audit = self.chemin_depot("audit")
+        entree_audit = audit / "audit_win11.py"
+        services["win11_audit"] = self._service(
+            repository="audit",
+            nom="win11_audit",
+            chemin=entree_audit,
+            commande=[python, str(entree_audit), "--json"],
+            cwd=audit,
+            continuous=False,
+            autostart=False,
+        )
+        entree_remediation = audit / "scripts" / "setup_defense.ps1"
+        services["win11_remediation"] = self._service(
+            repository="audit",
+            nom="win11_remediation",
+            chemin=entree_remediation,
+            commande=[
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(entree_remediation),
+            ],
+            cwd=audit,
+            continuous=False,
+            autostart=False,
+            requires_explicit=True,
+        )
+
+        fuzzer = self.chemin_depot("fuzzer")
+        entree_fuzzer = fuzzer / "swarm_redteam" / "fuzzer.py"
+        services["redteam_fuzzer"] = self._service(
+            repository="fuzzer",
+            nom="redteam_fuzzer",
+            chemin=entree_fuzzer,
+            commande=[
+                python,
+                lanceur,
+                "--sessions",
+                "20000",
+                "--out",
+                str(STATE_DIR / "fuzzer"),
+            ],
+            cwd=fuzzer,
+            continuous=False,
+            autostart=False,
+            module="swarm_redteam.fuzzer",
+        )
+        return services
+
+    def environnement_enfant(self) -> dict[str, str]:
+        env = os.environ.copy()
+        systeme = self.config.get("system", {}) or {}
+        reseau = self.config.get("network_protection", {}) or {}
+        dry_run = bool(systeme.get("dry_run", True))
+        env["SWARM_DEFENSE_CONFIG_JSON"] = json.dumps(self.config, ensure_ascii=False)
+        env["SWARM_DRY_RUN"] = "1" if dry_run else "0"
+        env["SOAR_DRY_RUN"] = "1" if dry_run else "0"
+        env["SWARM_IPC_SECRET"] = secret_ipc()
+        env["SWARM_IPC_SECRET_PATH"] = str(SECRET_PATH)
+        env["SOAR_STATE_DIR"] = str(STATE_DIR / "soar")
+        port_honeypot = systeme.get("soar_honeypot_port", reseau.get("honeypot_port"))
+        if port_honeypot:
+            env["SOAR_HONEYPOT_PORT"] = str(int(port_honeypot))
+        port_actuator = systeme.get("soar_actuator_port", reseau.get("actuator_port"))
+        if port_actuator:
+            env["SOAR_ACTUATOR_PORT"] = str(int(port_actuator))
+        return env
+
+    def environnement_service(self, service: dict[str, Any]) -> dict[str, str]:
+        """Adapte l'environnement du lanceur au depot et au module de la brique."""
+        env = self.environnement_enfant()
+        module = service.get("module")
+        racine = str(service.get("repo_root") or "").strip()
+        if module and racine:
+            env["SWARM_PACK_REPO"] = racine
+            env["SWARM_PACK_MODULE"] = str(module)
+        return env
+
+    def _autorise_restart(self, nom: str) -> bool:
+        maintenant = time.time()
+        historique = [t for t in self.restarts.get(nom, []) if maintenant - t < 60.0]
+        seuil = int(
+            self.config.get("system", {}).get(
+                "max_restarts_per_minute", SEUIL_RESTARTS_PAR_MINUTE
+            )
+        )
+        if len(historique) >= seuil:
+            self.restarts[nom] = historique
+            return False
+        historique.append(maintenant)
+        self.restarts[nom] = historique
+        return True
+
+    def cycle_watchdog(self) -> list[dict[str, Any]]:
+        """Demarre les boucliers continus absents et relance ceux qui se sont arretes."""
+        actions: list[dict[str, Any]] = []
+        for nom, service in self.services_geres().items():
+            if not service["continuous"]:
+                actions.append(
+                    {
+                        "service": nom,
+                        "action": "non_supervise",
+                        "reason": "commande one-shot",
+                    }
+                )
+                continue
+            if not service["autostart"]:
+                actions.append(
+                    {
+                        "service": nom,
+                        "action": "non_supervise",
+                        "reason": "activation explicite requise",
+                    }
+                )
+                continue
+            if not service["present"]:
+                actions.append(
+                    {
+                        "service": nom,
+                        "action": "absent",
+                        "path": service["path"],
+                    }
+                )
+                continue
+            proc = self.processus.get(nom)
+            if proc is not None and proc.poll() is None:
+                continue
+            code = None if proc is None else proc.returncode
+            if not self._autorise_restart(nom):
+                actions.append({"service": nom, "action": "restart_refuse", "reason": "rate_limit"})
+                continue
+            depart = time.perf_counter()
+            try:
+                proc = subprocess.Popen(
+                    service["command"],
+                    cwd=service["cwd"],
+                    env=self.environnement_service(service),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                self.processus[nom] = proc
+                priorite = _appliquer_priorite_below_normal(proc.pid)
+                try:
+                    code_immediat = proc.wait(timeout=1.0)
+                except subprocess.TimeoutExpired:
+                    code_immediat = None
+                latence_ms = (time.perf_counter() - depart) * 1000.0
+            except OSError as erreur:
+                actions.append({"service": nom, "action": "echec_demarrage", "error": str(erreur)})
+                ecrire_journal("service_echec", service=nom, error=str(erreur))
+                continue
+            if code_immediat is not None:
+                self.processus.pop(nom, None)
+                actions.append(
+                    {
+                        "service": nom,
+                        "action": "echec_demarrage_rapide",
+                        "code": code_immediat,
+                        "latence_ms": round(latence_ms, 2),
+                    }
+                )
+                ecrire_journal(
+                    "service_echec_demarrage_rapide",
+                    service=nom,
+                    code=code_immediat,
+                    latence_ms=round(latence_ms, 2),
+                )
+                continue
+            actions.append(
+                {
+                    "service": nom,
+                    "action": "demarre" if code is None else "relance",
+                    "code_precedent": code,
+                    "latence_ms": round(latence_ms, 2),
+                    "priorite_below_normal": priorite,
+                }
+            )
+            ecrire_journal(
+                "service_" + ("demarre" if code is None else "relance"),
+                service=nom,
+                code_precedent=code,
+                latence_ms=round(latence_ms, 2),
+                priorite_below_normal=priorite,
+            )
+        return actions
+
+    def cycle_recalibration(self) -> dict[str, Any] | None:
+        """Declenche au plus une recalibration par fenetre configuree."""
+        with self._verrou_recalibration:
+            systeme = self.config.get("system", {}) or {}
+            heures = float(
+                systeme.get(
+                    "recalibration_window_hours",
+                    systeme.get("rolling_recalibration_hours", 24),
+                )
+            )
+            maintenant = time.time()
+            if maintenant - self.dernier_recalibrage < heures * 3600.0:
+                return None
+            self.dernier_recalibrage = maintenant
+            core = self.chemin_depot("core")
+            calibrateur = core / "tools" / "recalibrate.py"
+            detail: dict[str, Any] = {
+                "timestamp": self.dernier_recalibrage,
+                "calibrateur": str(calibrateur),
+                "fenetre_heures": heures,
+            }
+            if not calibrateur.is_file():
+                detail["code"] = None
+                detail["note"] = "calibrateur absent dans le depot core : degradation propre"
+            else:
+                try:
+                    resultat = subprocess.run(
+                        [sys.executable, str(calibrateur)],
+                        capture_output=True,
+                        text=True,
+                        timeout=600,
+                        check=False,
+                    )
+                    detail["code"] = resultat.returncode
+                except (OSError, subprocess.SubprocessError) as erreur:
+                    detail["code"] = None
+                    detail["note"] = f"calibrateur indisponible : {erreur}"
+            ecrire_journal("recalibration", **detail)
+            return detail
+
+    def arreter(self) -> None:
+        for nom, proc in self.processus.items():
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=3)
+                ecrire_journal("service_arrete", service=nom)
+        self.processus.clear()
+
+    def tourner_forever(self) -> None:
+        systeme = self.config.get("system", {}) or {}
+        mode = "OBSERVATION (dry_run)" if systeme.get("dry_run", True) else "PROTECTION ACTIVE"
+        horodatage = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        print(f"=== PACK AUTONOME DE CYBERDEFENSE [{mode}] | {horodatage} ===")
+        print(json.dumps(self.preparer_depots(), ensure_ascii=False, indent=2))
+        intervalle = float(systeme.get("watchdog_interval_seconds", 2.0))
+        try:
+            while True:
+                for action in self.cycle_watchdog():
+                    if action["action"] in {"demarre", "relance"}:
+                        print(
+                            f"[WATCHDOG] {action['service']} : {action['action']} "
+                            f"({action['latence_ms']} ms)"
+                        )
+                self.cycle_recalibration()
+                time.sleep(intervalle)
+        except KeyboardInterrupt:
+            print("\n[AUTOPILOT] Arret propre des boucliers.")
+        finally:
+            self.arreter()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parseur = argparse.ArgumentParser(description="Superviseur maitre autogere du pack de cyberdefense")
+    parseur.add_argument("--config", type=Path, default=None, help="Chemin du fichier de configuration YAML.")
+    parseur.add_argument("--bootstrap-only", action="store_true", help="Prepare les depots puis quitte.")
+    parseur.add_argument("--check-only", action="store_true", help="Affiche le plan sans rien lancer.")
+    parseur.add_argument("--once", action="store_true", help="Execute un seul cycle de watchdog puis quitte.")
+    mode = parseur.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="Force le mode observation pour ce lancement.")
+    mode.add_argument(
+        "--enforce",
+        action="store_true",
+        help="Active le mode actif des enfants ; reserve aux environnements de test valides.",
+    )
+    args = parseur.parse_args(argv)
+
+    config = charger_config(args.config)
+    if args.dry_run:
+        config["system"]["dry_run"] = True
+    if args.enforce:
+        config["system"]["dry_run"] = False
+
+    superviseur = Superviseur(config)
+    if args.bootstrap_only:
+        print(json.dumps(superviseur.preparer_depots(), ensure_ascii=False, indent=2))
+        return 0
+    if args.check_only:
+        section_repositories = config.get("repositories", {}) or {}
+        plan = {
+            "mode": "observation" if config["system"].get("dry_run", True) else "actif",
+            "repositories_enabled": bool(section_repositories.get("enabled", False)),
+            "repositories": {
+                nom: superviseur.bloc_depot(nom)
+                for nom in superviseur.noms_depots_configures()
+            },
+            "depots": superviseur.preparer_depots(),
+            "services": superviseur.services_geres(),
+            "watchdog_interval_seconds": float(
+                config.get("system", {}).get("watchdog_interval_seconds", 2.0)
+            ),
+            "recalibration_window_hours": float(
+                config.get("system", {}).get(
+                    "recalibration_window_hours",
+                    config.get("system", {}).get("rolling_recalibration_hours", 24),
+                )
+            ),
+            "network_protection": config.get("network_protection", {}) or {},
+            "secret_ipc_path": str(SECRET_PATH),
+            "journal": str(LOG_PATH),
+        }
+        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        return 0
+    if args.once:
+        try:
+            actions = superviseur.cycle_watchdog()
+            print(json.dumps(actions, ensure_ascii=False, indent=2))
+        finally:
+            superviseur.arreter()
+        return 0
+    superviseur.tourner_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

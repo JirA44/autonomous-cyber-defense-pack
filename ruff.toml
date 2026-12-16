@@ -1,0 +1,39 @@
+line-length = 110
+target-version = "py311"
+exclude = [".venv", "__pycache__", ".ruff_cache", "docs"]
+
+[lint]
+select = [
+  "E",
+  "F",
+  "W",
+  "I",
+  "B",
+  "C4",
+  "SIM",
+  "PL",
+  "RUF",
+  "DTZ",
+  "PERF",
+  "BLE",
+]
+ignore = [
+  "PLC0415",
+  "PLR0911",
+  "PLR0912",
+  "PLR0915",
+  "PLR0917",
+  "PLR2004",
+  "RUF001",
+  "RUF002",
+  "RUF003",
+  "SIM108",
+]
+
+[lint.per-file-ignores]
+"autopilot.py" = ["PLR0913"]
+"python_soar/cognitive_tarpit.py" = ["E501"]
+"python_soar/local_web_dashboard.py" = ["E501"]
+"python_soar/state_sync.py" = ["SIM115"]
+"python_soar/tui_dashboard.py" = ["E501"]
+"tests/*" = ["PLR0913"]
