@@ -19,7 +19,7 @@ jobs:
         python-version: ["3.11", "3.12"]
     steps:
       - name: Checkout pack
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Export CI paths
         shell: bash
@@ -34,7 +34,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Checkout core
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: JirA44/isp-ai-swarm-defense
           ref: 87f34797e0c1679fc8fc8d0e8ea04fe2f8c4edb3
@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout edge
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: JirA44/win-edge-soar
           ref: 259ff648da3bdd9bb34042b0bb1aaa902300d754
@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout audit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: JirA44/win11-sec-audit
           ref: 73246c41f4e67c46c01d416cb84018d47d5b526e
@@ -58,7 +58,7 @@ jobs:
           persist-credentials: false
 
       - name: Checkout fuzzer
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: JirA44/swarm-redteam-fuzzer
           ref: c67b90f5f6d8c88d86a0b6e71e77371ec15a4211
