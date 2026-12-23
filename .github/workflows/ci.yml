@@ -94,7 +94,7 @@ jobs:
 
       - name: Upload before/after report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: before-after-${{ matrix.os }}-py${{ matrix.python-version }}
           path: docs/before_after.png
