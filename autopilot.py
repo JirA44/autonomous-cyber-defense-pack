@@ -23,7 +23,19 @@ from typing import Any
 
 BASE_DIR = Path(__file__).resolve().parent
 IS_WINDOWS = platform.system() == "Windows"
-STATE_DIR = Path(os.environ.get("SWARM_PACK_STATE_DIR", r"D:\Temp\mammouth\autodefs\pack"))
+
+
+def repertoire_etat_defaut() -> Path:
+    """Repertoire d'etat : variable d'env, sinon D: sous Windows, sinon /tmp."""
+    surcharge = os.environ.get("SWARM_PACK_STATE_DIR", "").strip()
+    if surcharge:
+        return Path(surcharge)
+    if IS_WINDOWS:
+        return Path(r"D:\Temp\mammouth\autodefs\pack")
+    return Path("/tmp/mammouth-pack")
+
+
+STATE_DIR = repertoire_etat_defaut()
 LOG_PATH = STATE_DIR / "autopilot.jsonl"
 SECRET_PATH = STATE_DIR / "ipc_secret.key"
 
@@ -95,6 +107,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
 SEUIL_RESTARTS_PAR_MINUTE = 10
 TAILLE_SECRET = 32
 NOMS_DEPOTS = ("core", "edge", "audit", "fuzzer")
+ENV_CHEMINS_DEPOTS = {
+    "core": "SWARM_PACK_CORE_PATH",
+    "edge": "SWARM_PACK_EDGE_PATH",
+    "audit": "SWARM_PACK_AUDIT_PATH",
+    "fuzzer": "SWARM_PACK_FUZZER_PATH",
+}
 
 
 def _fusionProfonde(base: dict[str, Any], surcharge: dict[str, Any]) -> dict[str, Any]:
@@ -234,11 +252,34 @@ def _yaml_vers_dict(chemin: Path) -> dict[str, Any]:
         return _yaml_simple(chemin)
 
 
+def _appliquer_surcharges_env(config: dict[str, Any]) -> dict[str, Any]:
+    """Surcharge les chemins locaux via l'environnement, sans cloner de depot."""
+    resultat = dict(config)
+    depots = dict(resultat.get("repositories") or {})
+    for nom, variable in ENV_CHEMINS_DEPOTS.items():
+        valeur = os.environ.get(variable, "").strip()
+        if not valeur:
+            continue
+        bloc = dict(depots.get(nom) or {})
+        bloc["path"] = valeur
+        depots[nom] = bloc
+    resultat["repositories"] = depots
+    etat = os.environ.get("SWARM_PACK_STATE_DIR", "").strip()
+    if etat:
+        systeme = dict(resultat.get("system") or {})
+        systeme["state_dir"] = etat
+        resultat["system"] = systeme
+        dashboard = dict(resultat.get("dashboard") or {})
+        dashboard["state_dir"] = etat
+        resultat["dashboard"] = dashboard
+    return resultat
+
+
 def charger_config(chemin: Path | None = None) -> dict[str, Any]:
     """Charge config.yaml et le fusionne avec les valeurs par defaut."""
     cible = chemin or (BASE_DIR / "config.yaml")
     surcharge = _yaml_vers_dict(cible) if cible.exists() else {}
-    return _fusionProfonde(DEFAULT_CONFIG, surcharge)
+    return _appliquer_surcharges_env(_fusionProfonde(DEFAULT_CONFIG, surcharge))
 
 
 def ecrire_journal(evenement: str, **details: Any) -> None:

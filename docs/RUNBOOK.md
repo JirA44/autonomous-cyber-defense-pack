@@ -2,7 +2,7 @@
 
 ## 1. Scope and status
 
-This runbook operates version `0.1.0` of `autonomous-cyber-defense-pack`. The pack is a local orchestrator for four independent public components:
+This runbook operates version `0.1.1` of `autonomous-cyber-defense-pack`. The pack is a local orchestrator for four independent public components:
 
 - detection and calibration: `isp-ai-swarm-defense` ;
 - Windows edge actuation: `win-edge-soar` ;
@@ -46,6 +46,8 @@ The Windows interpreter on the reference host is compiled in isolated mode (`pyt
 `pack_selftest.py` verifies that contract offline.
 
 ## 3. Configuration controls
+
+GitHub CI checks out the four public companion repositories at pinned SHAs under `companions/` and overrides paths with `SWARM_PACK_CORE_PATH`, `SWARM_PACK_EDGE_PATH`, `SWARM_PACK_AUDIT_PATH` and `SWARM_PACK_FUZZER_PATH`. Runner state uses `SWARM_PACK_STATE_DIR` and `SWARM_TEST_TMP`. These overrides do not enable repository cloning at runtime and do not disable `dry_run`.
 
 The shipped `config.yaml` must retain:
 

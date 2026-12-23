@@ -23,6 +23,8 @@ python -m pip install -r requirements.txt
 
 Les modules `python_soar` et les scripts de test doivent rester utilisables sans dépendance externe obligatoire. `psutil` et `PyYAML` sont facultatifs et doivent conserver un repli.
 
+La CI clone les quatre briques publiques dans `companions/` et exporte `SWARM_PACK_CORE_PATH`, `SWARM_PACK_EDGE_PATH`, `SWARM_PACK_AUDIT_PATH`, `SWARM_PACK_FUZZER_PATH`, `SWARM_PACK_STATE_DIR` et `SWARM_TEST_TMP`. En local, les chemins `config.yaml` restent les défauts.
+
 ## Qualité
 
 Les outils utilisés par la contribution et la CI comprennent :

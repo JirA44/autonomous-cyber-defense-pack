@@ -17,8 +17,19 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
+
+def repertoire_tests_defaut() -> Path:
+    """Repertoire temporaire des tests : env, sinon D: Windows, sinon /tmp."""
+    surcharge = os.environ.get("SWARM_TEST_TMP", "").strip()
+    if surcharge:
+        return Path(surcharge)
+    if os.name == "nt":
+        return Path("D:/Temp/user-temp/mammouth")
+    return Path("/tmp/mammouth-pack-tests")
+
+
 RACINE = Path(__file__).resolve().parent.parent
-TMP_PAR_DEFAUT = Path(os.environ.get("SWARM_TEST_TMP", "D:/Temp/user-temp/mammouth"))
+TMP_PAR_DEFAUT = repertoire_tests_defaut()
 sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "python_soar"))
 
@@ -32,6 +43,9 @@ from endurance_guard import (  # noqa: E402
 from feedback_reporter import DefenseFeedbackSystem  # noqa: E402
 from forensic_chain import TamperEvidentLedger  # noqa: E402
 from ipc_auth import IPCAuthenticator  # noqa: E402
+from service_shedder import (  # noqa: E402
+    IS_WINDOWS as SHEDDER_WINDOWS,
+)
 from service_shedder import AutonomousServiceShedder  # noqa: E402
 from state_sync import StateSync  # noqa: E402
 
@@ -130,12 +144,15 @@ def test_04_service_shedding_whitelist(tmp: Path = TMP_PAR_DEFAUT) -> None:
     )
     try:
         shedder = AutonomousServiceShedder(dry_run=False)
+        if SHEDDER_WINDOWS:
+            secondaires = ("SSDPSRV", "WinRM", "LanmanServer")
+            critiques = ("EventLog", "mpssvc")
+        else:
+            secondaires = ("avahi-daemon", "ssh", "smbd")
+            critiques = ("systemd-journald", "dbus")
         en_fonction = {
-            "SSDPSRV",
-            "WinRM",
-            "LanmanServer",
-            "EventLog",
-            "mpssvc",
+            *secondaires,
+            *critiques,
             "WireGuardTunnel$wg0",
             "postgresql-x64-16",
         }
@@ -163,13 +180,13 @@ def test_04_service_shedding_whitelist(tmp: Path = TMP_PAR_DEFAUT) -> None:
         ):
             shedder.apply_level_shedding(level=4)
 
-        assert shedder._is_protected("EventLog"), "EventLog doit etre protege en dur"
-        assert shedder._is_protected("mpssvc"), "le pare-feu Windows doit etre protege en dur"
+        for critique in critiques:
+            assert shedder._is_protected(critique), f"{critique} doit etre protege en dur"
+            assert critique in en_fonction, f"service vital arrete : {critique}"
         assert shedder._is_protected("WireGuardTunnel$wg0"), "le VPN declare doit etre protege"
-        assert "EventLog" in en_fonction and "mpssvc" in en_fonction, "service vital arrete"
         assert "WireGuardTunnel$wg0" in en_fonction, "VPN admin arrete"
         assert "postgresql-x64-16" in en_fonction, "base critique arretee"
-        for attendu in ("SSDPSRV", "WinRM", "LanmanServer"):
+        for attendu in secondaires:
             assert attendu in arretes, f"service secondaire {attendu} non arrete"
         assert set(shedder.stopped_by_us) == set(arretes), "registre incoherent avec les arrets reels"
     finally:
@@ -486,7 +503,10 @@ def test_16_fuzzing_ipc() -> None:
 def test_17_nat_canary(tmp: Path = TMP_PAR_DEFAUT) -> None:
     dossier = tmp / "swarm_tests_nat_canary"
     edge = dossier / "edge"
-    binaire = edge / "rust_agent" / "target" / "release" / "win_swarm_actuator.exe"
+    if os.name == "nt":
+        binaire = edge / "rust_agent" / "target" / "release" / "win_swarm_actuator.exe"
+    else:
+        binaire = edge / "rust_linux_agent" / "target" / "release" / "linux_swarm_actuator"
     binaire.parent.mkdir(parents=True, exist_ok=True)
     binaire.write_bytes(b"fake")
     superviseur = autopilot.Superviseur(

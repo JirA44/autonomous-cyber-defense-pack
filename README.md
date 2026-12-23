@@ -3,7 +3,7 @@
 > **Comprimer le temps de defense en millisecondes. Dilater le temps d'attaque en heures.**
 > *Compress defense response to milliseconds. Dilate attacker time into hours.*
 
-Version **0.1.0** — orchestration locale, mode observation par défaut.
+Version **0.1.1** — orchestration locale, mode observation par défaut.
 
 Ce pack assemble quatre briques publiques de JirA44 sans les fusionner en un monolithe :
 
@@ -117,6 +117,8 @@ Les trois lignes issues des dépôts externes décrivent des **trafic simulé**,
 
 Les chemins `D:/Code/...` sont des défauts locaux. L'URL GitHub de chaque brique sert au clone uniquement lorsque `repositories.enabled` est activé ou que le script d'installation reçoit une option de clone explicite.
 
+La CI GitHub clone les quatre briques publiques dans `companions/` (SHA épinglés) et surcharge les chemins via `SWARM_PACK_CORE_PATH`, `SWARM_PACK_EDGE_PATH`, `SWARM_PACK_AUDIT_PATH` et `SWARM_PACK_FUZZER_PATH`. `SWARM_PACK_STATE_DIR` et `SWARM_TEST_TMP` pointent alors vers le répertoire temporaire du runner. Ces variables ne changent pas les défauts `dry_run: true` et `repositories.enabled: false`.
+
 ## Fichiers du pack
 
 | Fichier | Rôle |
@@ -149,7 +151,7 @@ Les chemins `D:/Code/...` sont des défauts locaux. L'URL GitHub de chaque briqu
 
 ## Limites honnêtes
 
-- **Shadow Mode par défaut.** `0.1.0` ne prétend pas être une version qualifiée pour la production.
+- **Shadow Mode par défaut.** `0.1.1` ne prétend pas être une version qualifiée pour la production.
 - Les seuils du moteur sont calibrés sur trafic synthétique. Une calibration shadow sur le trafic de l'exploitant est obligatoire avant toute activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` est absent du clone consulté. Si le calibrateur reste absent, le superviseur journalise une dégradation propre et ne lance aucun recalibrateur.
 - Le pack n'effectue ni mise à jour automatique, ni téléchargement automatique par défaut, ni installation de dépendances, ni élévation administrateur.

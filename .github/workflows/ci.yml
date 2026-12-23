@@ -17,9 +17,48 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12"]
+    env:
+      SWARM_PACK_CORE_PATH: ${{ github.workspace }}/companions/isp-ai-swarm-defense
+      SWARM_PACK_EDGE_PATH: ${{ github.workspace }}/companions/win-edge-soar
+      SWARM_PACK_AUDIT_PATH: ${{ github.workspace }}/companions/win11-sec-audit
+      SWARM_PACK_FUZZER_PATH: ${{ github.workspace }}/companions/swarm-redteam-fuzzer
+      SWARM_PACK_STATE_DIR: ${{ runner.temp }}/swarm-pack-state
+      SWARM_TEST_TMP: ${{ runner.temp }}/swarm-pack-tests
     steps:
-      - name: Checkout
+      - name: Checkout pack
         uses: actions/checkout@v4
+
+      - name: Checkout core
+        uses: actions/checkout@v4
+        with:
+          repository: JirA44/isp-ai-swarm-defense
+          ref: 87f34797e0c1679fc8fc8d0e8ea04fe2f8c4edb3
+          path: companions/isp-ai-swarm-defense
+          persist-credentials: false
+
+      - name: Checkout edge
+        uses: actions/checkout@v4
+        with:
+          repository: JirA44/win-edge-soar
+          ref: 259ff648da3bdd9bb34042b0bb1aaa902300d754
+          path: companions/win-edge-soar
+          persist-credentials: false
+
+      - name: Checkout audit
+        uses: actions/checkout@v4
+        with:
+          repository: JirA44/win11-sec-audit
+          ref: 73246c41f4e67c46c01d416cb84018d47d5b526e
+          path: companions/win11-sec-audit
+          persist-credentials: false
+
+      - name: Checkout fuzzer
+        uses: actions/checkout@v4
+        with:
+          repository: JirA44/swarm-redteam-fuzzer
+          ref: c67b90f5f6d8c88d86a0b6e71e77371ec15a4211
+          path: companions/swarm-redteam-fuzzer
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -31,6 +70,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
+          python -m pip install -r companions/isp-ai-swarm-defense/requirements.txt
 
       - name: Lint with ruff
         run: python -m ruff check .

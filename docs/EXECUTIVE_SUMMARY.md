@@ -1,6 +1,6 @@
 # Executive Summary — Autonomous Cyber Defense Pack
 
-**Version 0.1.0 — Observation / Shadow Mode — 16 December 2026**
+**Version 0.1.1 — Observation / Shadow Mode — 23 December 2026**
 
 ## Decision requested
 
@@ -39,14 +39,17 @@ Reference measurements from the external repositories are measured on synthetic 
 
 The pack's own stress test measures 10 000 in-memory sessions without subprocesses and writes the observed latency comparison to `docs/before_after.png`. End-to-end pack latency, real-traffic false-positive rate, production throughput and recovery time are **not measured**.
 
-Pack-owned evidence gathered on the reference host (16 December 2026):
+Pack-owned evidence gathered on the reference host:
 
-- `python autopilot.py --check-only` returns the offline plan, exit code 0, no daemon and no secret created;
-- `python autopilot.py --once` starts the three continuous edge daemons in observation mode and stops them cleanly, with the journal recording each start and stop;
-- the adversarial suite passes 21 of 21 scenarios, including an executable core smoke run;
-- `win11-sec-audit` runs in audit-only mode with exit code 0;
-- `python -m ruff check .` reports no finding;
-- the Windows and Linux installers both produce their plan without applying anything.
+- 16 December 2026: `--check-only`, `--once`, chaos 21/21, audit-only, ruff, installer plans.
+- 23 December 2026: chaos 21/21 revalidated locally after the CI portability changes of `0.1.1`.
+- GitHub CI for `0.1.0` failed because the runners lacked the core repository and two scenarios assumed Windows paths; `0.1.1` checks out the four public companions at pinned SHAs.
+- `python autopilot.py --check-only` returns the offline plan, exit code 0, no daemon and no secret created.
+- `python autopilot.py --once` starts the three continuous edge daemons in observation mode and stops them cleanly, with the journal recording each start and stop.
+- The adversarial suite passes 21 of 21 scenarios, including an executable core smoke run.
+- `win11-sec-audit` runs in audit-only mode with exit code 0.
+- `python -m ruff check .` reports no finding.
+- The Windows and Linux installers both produce their plan without applying anything.
 
 ## Principal benefits
 

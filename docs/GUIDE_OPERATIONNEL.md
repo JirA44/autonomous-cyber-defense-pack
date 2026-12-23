@@ -2,7 +2,7 @@
 
 ## 1. Objet et statut
 
-Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.0`. Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
+Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.1`. Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
 
 Les quatre briques restent des dépôts indépendants :
 
@@ -209,7 +209,11 @@ python -m ruff check .
 La suite de chaos ne doit jamais arrêter un service réel. Elle couvre 21 scénarios, dont la
 réhabilitation, le delestage sous contrainte, la chaîne forensique, l'authentification IPC, le
 fuzzing d'enveloppe, le NAT, le canary, l'escalade L0 à L4, le contrat du lanceur et l'exécution
-réelle du smoke core. Le stress mesure 10 000 sessions en mémoire et produit
+réelle du smoke core. Le scénario 4 vérifie les services secondaires de l'OS courant
+(Windows : `SSDPSRV` / `WinRM` / `LanmanServer` ; Linux : `avahi-daemon` / `ssh` / `smbd`).
+Le scénario 17 détecte `win_swarm_actuator.exe` sous Windows et `linux_swarm_actuator` sous Linux.
+Le smoke core (scénario 21) exige que le dépôt core soit présent : en local via `config.yaml`,
+en CI via `SWARM_PACK_CORE_PATH`. Le stress mesure 10 000 sessions en mémoire et produit
 `docs/before_after.png`.
 
 ## 12. Critères de sortie de mode observation
