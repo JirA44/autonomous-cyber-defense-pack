@@ -13,7 +13,7 @@ Les quatre briques restent des dépôts indépendants :
 
 ## 2. Prérequis
 
-- Python 3.11 ou plus récent. numpy 2.5+ exige Python 3.12 ; tant que la CI couvre 3.11, le plancher reste `numpy>=1.26`.
+- Python 3.11 ou plus récent. numpy 2.5+ exige Python 3.12 ; tant que la CI couvre 3.11, le plancher reste `numpy>=2.4.6`.
 - Windows 11 pour l'audit de posture et l'actuateur Rust edge.
 - Linux avec `systemd`, `nft`, `git` et Python pour l'installation Linux durcie.
 - Droits administrateur uniquement lorsqu'une action explicite l'exige. Le pack ne force jamais l'élévation.

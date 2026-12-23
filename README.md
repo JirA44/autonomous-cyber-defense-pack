@@ -16,7 +16,7 @@ Le pack orchestre les briques, centralise la configuration, conserve l'état et 
 
 ## Démarrage en trois commandes
 
-Prérequis : Python 3.11 ou plus récent. Les modules `python_soar` n'exigent aucune dépendance externe obligatoire. `requirements.txt` conserve `numpy>=1.26` : sur Python 3.11, pip installe encore numpy 2.4.x. numpy 2.5 et plus exige Python 3.12. Dependabot ignore donc `numpy` `>=2.5.0` tant que la CI teste 3.11, et ne surveille pas d'écosystème cargo (aucun `Cargo.toml`).
+Prérequis : Python 3.11 ou plus récent. Les modules `python_soar` n'exigent aucune dépendance externe obligatoire. `requirements.txt` exige `numpy>=2.4.6`, compatible Python 3.11. numpy 2.5 et plus exige Python 3.12. Dependabot ignore donc `numpy` `>=2.5.0` tant que la CI teste 3.11, et ne surveille pas d'écosystème cargo (aucun `Cargo.toml`).
 
 ```powershell
 cd D:\Code\autonomous-cyber-defense-pack
