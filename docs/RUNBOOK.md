@@ -213,6 +213,6 @@ Linux application requires `--apply` and root. It installs hardened systemd unit
 
 ## 13. Release gate
 
-A release is acceptable only when CI passes on Windows and Linux for Python 3.11 and 3.12, the chaos suite exits with code 0, the stress report exits with code 0 and produces a valid PNG, secrets are absent, `dry_run` and repository management remain disabled by default, and the documentation matches the shipped commands.
+A release is acceptable only when CI passes on Windows and Linux for Python 3.11 and 3.12, the chaos suite exits with code 0, the stress report exits with code 0 and produces a valid PNG, secrets are absent, `dry_run` and repository management remain disabled by default, and the documentation matches the shipped commands. Keep `numpy>=1.26` while Python 3.11 remains in the matrix; numpy 2.5+ requires Python 3.12. Dependabot ignores `numpy` versions `>=2.5.0` for that reason and does not watch cargo, because the pack has no `Cargo.toml`.
 
 No release note may claim production readiness without the qualification evidence listed in this runbook.
