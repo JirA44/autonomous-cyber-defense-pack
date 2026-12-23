@@ -17,16 +17,21 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.12"]
-    env:
-      SWARM_PACK_CORE_PATH: ${{ github.workspace }}/companions/isp-ai-swarm-defense
-      SWARM_PACK_EDGE_PATH: ${{ github.workspace }}/companions/win-edge-soar
-      SWARM_PACK_AUDIT_PATH: ${{ github.workspace }}/companions/win11-sec-audit
-      SWARM_PACK_FUZZER_PATH: ${{ github.workspace }}/companions/swarm-redteam-fuzzer
-      SWARM_PACK_STATE_DIR: ${{ runner.temp }}/swarm-pack-state
-      SWARM_TEST_TMP: ${{ runner.temp }}/swarm-pack-tests
     steps:
       - name: Checkout pack
         uses: actions/checkout@v4
+
+      - name: Export CI paths
+        shell: bash
+        run: |
+          {
+            echo "SWARM_PACK_CORE_PATH=${GITHUB_WORKSPACE}/companions/isp-ai-swarm-defense"
+            echo "SWARM_PACK_EDGE_PATH=${GITHUB_WORKSPACE}/companions/win-edge-soar"
+            echo "SWARM_PACK_AUDIT_PATH=${GITHUB_WORKSPACE}/companions/win11-sec-audit"
+            echo "SWARM_PACK_FUZZER_PATH=${GITHUB_WORKSPACE}/companions/swarm-redteam-fuzzer"
+            echo "SWARM_PACK_STATE_DIR=${RUNNER_TEMP}/swarm-pack-state"
+            echo "SWARM_TEST_TMP=${RUNNER_TEMP}/swarm-pack-tests"
+          } >> "$GITHUB_ENV"
 
       - name: Checkout core
         uses: actions/checkout@v4
