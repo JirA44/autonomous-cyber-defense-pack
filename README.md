@@ -4,9 +4,31 @@ Public repository: [`https://github.com/JirA44/autonomous-cyber-defense-pack`](h
 
 ## English
 
+### What it is for
+
+This pack is a local supervisor for four existing cyberdefense tools. It is for an operator who wants one place to see the plan, start observation, keep a forensic journal, and keep containment behind a human decision. It is not a production shield and it does not replace those four tools.
+
+### How it works
+
+`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default only prints a plan or watches local daemons in observation (`dry_run: true`). No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
+
+### Results
+
+These are measured results, not a production claim.
+
+| Result | Value | Source |
+|---|---|---|
+| Default mode | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
+| Contract tests | 21/21 chaos scenarios pass | `python tests\chaos_test_suite.py` |
+| Pack IPC latency, HMAC | p50 `0.0450 ms`, p99 `0.1349 ms` | `docs/before_after.png`, 16/12/2026 |
+| Core T3 false positives, synthetic traffic | `0.004325%` (`1/23,119` human sessions) | `isp-ai-swarm-defense/results/results.json` |
+| Core T3 detection, synthetic traffic | `81.667637%` (`35,064/42,935` attacker sessions) | `isp-ai-swarm-defense/results/results.json` |
+| End-to-end pack latency on real traffic | not measured | `docs/RUNBOOK.md` |
+| Production qualification | not qualified | observation only |
+
 > **Compress defense response to milliseconds. Dilate attacker time into hours.**
 
-Version **0.1.3** — local orchestration, observation mode by default.
+Version **0.1.4** — local orchestration, observation mode by default.
 
 This pack assembles four public JirA44 components without merging them into a monolith:
 
@@ -148,7 +170,7 @@ GitHub CI clones the four public components into `companions/` (pinned SHAs) and
 
 ### Honest limits
 
-- **Shadow Mode by default.** `0.1.3` does not claim to be a production-qualified version.
+- **Shadow Mode by default.** `0.1.4` does not claim to be a production-qualified version.
 - Engine thresholds are calibrated on synthetic traffic. Shadow calibration on the operator's traffic is mandatory before any activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` is absent from the inspected clone. If the calibrator stays absent, the supervisor logs a clean degradation and launches no substitute recalibrator.
 - The pack performs no automatic update, no automatic download by default, no dependency installation, and no administrator elevation.
@@ -173,9 +195,31 @@ MIT — see [`LICENSE`](LICENSE). The four external repositories keep their own 
 
 ## Français
 
+### À quoi ça sert
+
+Ce pack est un superviseur local de quatre outils de cyberdéfense déjà existants. Il sert à un opérateur qui veut un seul endroit pour voir le plan, démarrer l'observation, garder un journal forensique, et laisser le confinement derrière une décision humaine. Ce n'est pas un bouclier de production et il ne remplace pas ces quatre outils.
+
+### Comment ça marche
+
+`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut affiche seulement un plan ou surveille les daemons locaux en observation (`dry_run: true`). Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
+
+### Résultats
+
+Ce sont des résultats mesurés, pas un claim de production.
+
+| Résultat | Valeur | Source |
+|---|---|---|
+| Mode par défaut | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
+| Tests de contrat | 21/21 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
+| Latence IPC du pack, HMAC | p50 `0,0450 ms`, p99 `0,1349 ms` | `docs/before_after.png`, 16/12/2026 |
+| Faux positifs T3 du core, trafic synthétique | `0,004325 %` (`1/23 119` sessions humaines) | `isp-ai-swarm-defense/results/results.json` |
+| Détection T3 du core, trafic synthétique | `81,667637 %` (`35 064/42 935` sessions attaquantes) | `isp-ai-swarm-defense/results/results.json` |
+| Latence de bout en bout du pack sur trafic réel | non mesurée | `docs/RUNBOOK.md` |
+| Qualification production | non qualifié | observation seulement |
+
 > **Comprimer le temps de defense en millisecondes. Dilater le temps d'attaque en heures.**
 
-Version **0.1.3** — orchestration locale, mode observation par défaut.
+Version **0.1.4** — orchestration locale, mode observation par défaut.
 
 Dépôt public : [`https://github.com/JirA44/autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack)
 
@@ -319,7 +363,7 @@ La CI GitHub clone les quatre briques publiques dans `companions/` (SHA épingl�
 
 ### Limites honnêtes
 
-- **Shadow Mode par défaut.** `0.1.3` ne prétend pas être une version qualifiée pour la production.
+- **Shadow Mode par défaut.** `0.1.4` ne prétend pas être une version qualifiée pour la production.
 - Les seuils du moteur sont calibrés sur trafic synthétique. Une calibration shadow sur le trafic de l'exploitant est obligatoire avant toute activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` est absent du clone consulté. Si le calibrateur reste absent, le superviseur journalise une dégradation propre et ne lance aucun recalibrateur.
 - Le pack n'effectue ni mise à jour automatique, ni téléchargement automatique par défaut, ni installation de dépendances, ni élévation administrateur.

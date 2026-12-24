@@ -6,7 +6,7 @@ Public repository: https://github.com/JirA44/autonomous-cyber-defense-pack
 
 ## 1. Scope and status
 
-This runbook operates version `0.1.3` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
+This runbook operates version `0.1.4` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
 
 - detection and calibration: `isp-ai-swarm-defense` ;
 - Windows edge actuation: `win-edge-soar` ;
@@ -229,7 +229,7 @@ No release note may claim production readiness without the qualification evidenc
 
 ## 1. Portée et statut
 
-Ce runbook exploite la version `0.1.3` de [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). Le pack est un orchestrateur local de quatre composants publics indépendants :
+Ce runbook exploite la version `0.1.4` de [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). Le pack est un orchestrateur local de quatre composants publics indépendants :
 
 - détection et calibration : `isp-ai-swarm-defense` ;
 - actuation edge Windows : `win-edge-soar` ;

@@ -4,7 +4,7 @@ Public repository: https://github.com/JirA44/autonomous-cyber-defense-pack
 
 ## English
 
-**Version 0.1.3 — Observation / Shadow Mode — 24 December 2026**
+**Version 0.1.4 — Observation / Shadow Mode — 24 December 2026**
 
 ## Decision requested
 
@@ -49,7 +49,7 @@ Pack-owned evidence gathered on the reference host:
 - 23 December 2026: chaos 21/21 revalidated locally after the CI portability changes of `0.1.1`.
 - GitHub CI for `0.1.0` failed because the runners lacked the core repository and two scenarios assumed Windows paths; `0.1.1` checks out the four public companions at pinned SHAs.
 - 23 December 2026: pytest requirement raised to `>=9.2.0` after green CI on Python 3.11 and 3.12. numpy 2.5.5 was not merged: it requires Python 3.12 and the 3.11 jobs failed. numpy floor then raised to `>=2.4.6` after green CI on Python 3.11 and 3.12. Dependabot ignores numpy `>=2.5.0` and no longer watches cargo.
-- `python autopilot.py --check-only` returns the offline plan, exit code 0, no daemon and no secret created. From `0.1.2` the plan includes the public pack URL and whether the core calibrator file is present. From `0.1.3` public operator text is English first, then French underneath.
+- `python autopilot.py --check-only` returns the offline plan, exit code 0, no daemon and no secret created. From `0.1.2` the plan includes the public pack URL and whether the core calibrator file is present. From `0.1.3` public operator text is English first, then French underneath. From `0.1.4` the README opens with what the pack is for, how it works, and the measured results.
 - `python autopilot.py --once` starts the three continuous edge daemons in observation mode and stops them cleanly, with the journal recording each start and stop.
 - The adversarial suite passes 21 of 21 scenarios, including an executable core smoke run.
 - `win11-sec-audit` runs in audit-only mode with exit code 0.
@@ -96,7 +96,7 @@ JirA44 is the primary maintainer. The project uses MIT for the pack and preserve
 
 ## Français
 
-**Version 0.1.3 — Observation / Shadow Mode — 24 décembre 2026**
+**Version 0.1.4 — Observation / Shadow Mode — 24 décembre 2026**
 
 Dépôt public : https://github.com/JirA44/autonomous-cyber-defense-pack
 
@@ -143,7 +143,7 @@ Preuves appartenant au pack, recueillies sur l'hôte de référence :
 - 23 décembre 2026 : chaos 21/21 revalidé localement après les changements de portabilité CI de `0.1.1`.
 - La CI GitHub de `0.1.0` a échoué parce que les runners n'avaient pas le dépôt core et que deux scénarios supposaient des chemins Windows ; `0.1.1` clone les quatre compagnons publics à des SHA épinglés.
 - 23 décembre 2026 : exigence pytest portée à `>=9.2.0` après CI verte sous Python 3.11 et 3.12. numpy 2.5.5 n'a pas été fusionné : il exige Python 3.12 et les jobs 3.11 ont échoué. Le plancher numpy a ensuite été porté à `>=2.4.6` après CI verte sous Python 3.11 et 3.12. Dependabot ignore numpy `>=2.5.0` et ne surveille plus cargo.
-- `python autopilot.py --check-only` renvoie le plan hors-ligne, code 0, aucun daemon et aucun secret créé. Depuis `0.1.2`, le plan contient l'URL publique du pack et indique si le fichier calibrateur core est présent. Depuis `0.1.3`, le texte opérateur public est en anglais d'abord, puis en français en dessous.
+- `python autopilot.py --check-only` renvoie le plan hors-ligne, code 0, aucun daemon et aucun secret créé. Depuis `0.1.2`, le plan contient l'URL publique du pack et indique si le fichier calibrateur core est présent. Depuis `0.1.3`, le texte opérateur public est en anglais d'abord, puis en français en dessous. Depuis `0.1.4`, le README s'ouvre sur l'utilité du pack, son fonctionnement et les résultats mesurés.
 - `python autopilot.py --once` démarre les trois daemons edge continus en mode observation et les arrête proprement, le journal enregistrant chaque démarrage et arrêt.
 - La suite adversariale passe 21 scénarios sur 21, y compris un smoke core exécutable.
 - `win11-sec-audit` tourne en mode audit seul avec le code 0.

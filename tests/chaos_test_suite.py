@@ -508,7 +508,15 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     pos_fr = readme.find("## Français")
     assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
     assert pos_en < pos_fr, "README: le francais precede l'anglais"
-    assert "0.1.3" in readme
+    assert "0.1.4" in readme
+    sert = readme.find("### What it is for")
+    marche = readme.find("### How it works")
+    resultats = readme.find("### Results")
+    assert 0 <= sert < marche < resultats < pos_fr, "presentation anglaise incomplete ou mal placee"
+    sert_fr = readme.find("### À quoi ça sert")
+    marche_fr = readme.find("### Comment ça marche")
+    resultats_fr = readme.find("### Résultats")
+    assert pos_fr < sert_fr < marche_fr < resultats_fr, "presentation francaise incomplete ou mal placee"
     for relatif in (
         "docs/GUIDE_OPERATIONNEL.md",
         "docs/RUNBOOK.md",

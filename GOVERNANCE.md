@@ -6,7 +6,7 @@ Public repository: https://github.com/JirA44/autonomous-cyber-defense-pack
 
 ### 1. Scope
 
-This document governs `autonomous-cyber-defense-pack` version `0.1.3`. The pack is a local orchestrator in observation mode. It does not replace the governance, license, roadmap, or security process of its external components.
+This document governs `autonomous-cyber-defense-pack` version `0.1.4`. The pack is a local orchestrator in observation mode. It does not replace the governance, license, roadmap, or security process of its external components.
 
 The four components remain independent repositories, under their own license and governance:
 
@@ -112,7 +112,7 @@ This governance is reviewed at least once a year or after a security incident, a
 
 ### 1. Portée
 
-Ce document gouverne `autonomous-cyber-defense-pack` version `0.1.3`. Le pack est un orchestrateur local en mode observation. Il ne remplace pas la gouvernance, la licence, la feuille de route ou le processus de sécurité de ses composants externes.
+Ce document gouverne `autonomous-cyber-defense-pack` version `0.1.4`. Le pack est un orchestrateur local en mode observation. Il ne remplace pas la gouvernance, la licence, la feuille de route ou le processus de sécurité de ses composants externes.
 
 Les quatre briques suivantes restent des dépôts indépendants, sous leur licence et leur gouvernance propres :
 
