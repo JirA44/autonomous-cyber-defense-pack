@@ -1,8 +1,10 @@
 # Executive Summary — Autonomous Cyber Defense Pack
 
-**Version 0.1.2 — Observation / Shadow Mode — 24 December 2026**
-
 Public repository: https://github.com/JirA44/autonomous-cyber-defense-pack
+
+## English
+
+**Version 0.1.3 — Observation / Shadow Mode — 24 December 2026**
 
 ## Decision requested
 
@@ -47,7 +49,7 @@ Pack-owned evidence gathered on the reference host:
 - 23 December 2026: chaos 21/21 revalidated locally after the CI portability changes of `0.1.1`.
 - GitHub CI for `0.1.0` failed because the runners lacked the core repository and two scenarios assumed Windows paths; `0.1.1` checks out the four public companions at pinned SHAs.
 - 23 December 2026: pytest requirement raised to `>=9.2.0` after green CI on Python 3.11 and 3.12. numpy 2.5.5 was not merged: it requires Python 3.12 and the 3.11 jobs failed. numpy floor then raised to `>=2.4.6` after green CI on Python 3.11 and 3.12. Dependabot ignores numpy `>=2.5.0` and no longer watches cargo.
-- `python autopilot.py --check-only` returns the offline plan, exit code 0, no daemon and no secret created. From `0.1.2` the plan includes the public pack URL and whether the core calibrator file is present.
+- `python autopilot.py --check-only` returns the offline plan, exit code 0, no daemon and no secret created. From `0.1.2` the plan includes the public pack URL and whether the core calibrator file is present. From `0.1.3` public operator text is English first, then French underneath.
 - `python autopilot.py --once` starts the three continuous edge daemons in observation mode and stops them cleanly, with the journal recording each start and stop.
 - The adversarial suite passes 21 of 21 scenarios, including an executable core smoke run.
 - `win11-sec-audit` runs in audit-only mode with exit code 0.
@@ -89,3 +91,98 @@ Maintain the current status: **observation only, not production-ready**. The pro
 JirA44 is the primary maintainer. The project uses MIT for the pack and preserves the independent licenses of the four external repositories. OpenSSF, OWASP and Eclipse Foundation Europe are future transfer candidates only; no transfer or foundation governance has been acquired. Responsible disclosure instructions are in `SECURITY.md`.
 
 **Decision owner:** ____________________  **Date:** __________  **Decision:** Observation / Pilot / Hold
+
+---
+
+## Français
+
+**Version 0.1.3 — Observation / Shadow Mode — 24 décembre 2026**
+
+Dépôt public : https://github.com/JirA44/autonomous-cyber-defense-pack
+
+### Décision demandée
+
+Approuver la poursuite d'usage du pack comme **couche locale, réversible, d'observation et d'orchestration** pour quatre composants JirA44 existants. Ne pas approuver le confinement actif ni un déploiement de production tant qu'une qualification sur trafic autorisé, une répétition de reprise L4 et une procédure humaine d'approbation d'incident ne sont pas prouvées.
+
+### Contexte
+
+Les quatre composants résolvent des problèmes complémentaires mais étaient exploités comme dépôts séparés :
+
+- `isp-ai-swarm-defense` détecte le trafic coordonné et simule une réponse graduée et une réhabilitation ;
+- `win-edge-soar` agit sous Windows, observe JA4, gère les canaries, deleste des services, expose des consoles locales et fournit un tarpit cognitif ;
+- `win11-sec-audit` mesure la posture de l'hôte et propose une remédiation ;
+- `swarm-redteam-fuzzer` mute le trafic de façon adversariale pour trouver les faiblesses du détecteur.
+
+Le pack ajoute une configuration et un superviseur sans remplacer ces algorithmes. Il démarre sans accès aux dépôts, sans télémétrie, sans remédiation et sans confinement actif.
+
+### Architecture et modèle d'exploitation
+
+`autopilot.py` charge quatre définitions de dépôt, détecte leurs vrais points d'entrée, démarre seulement les daemons edge continus, enregistre chaque décision, redémarre les enfants en échec avec une fréquence bornée et une priorité CPU réduite, et limite la recalibration à un cycle par fenêtre configurée. Le secret IPC reste protégé par HMAC hors du dépôt.
+
+Comme l'interpréteur Windows de référence tourne en mode isolé (`python311._pth`), les briques démarrent via `pack_launcher.py`, qui insère explicitement la racine du dépôt cible dans `sys.path` au lieu de s'appuyer sur `PYTHONPATH`. Un enfant qui quitte immédiatement est signalé `echec_demarrage_rapide` au lieu d'être compté comme démarré.
+
+| Automatisé en temps réel | Gouverné par l'humain |
+|---|---|
+| observation, scoring, journalisation, contrôles de santé, mises à jour d'état, redémarrage borné, rapports | approbation de seuil, `--enforce`, remédiation, création de pare-feu ou de tâche planifiée, isolement L4, restauration, expiration de chaque blocage |
+
+Le dashboard local est lié à `127.0.0.1:9955`. Le honeypot edge (`127.0.0.1:8898`) et l'actuateur Rust (`127.0.0.1:9944`) restent sur la boucle locale, sur des ports appartenant à la configuration du pack. Les processus enfants reçoivent la priorité `BELOW_NORMAL` sous Windows et la valeur nice 10 sous POSIX.
+
+### Preuves disponibles aujourd'hui
+
+Les mesures de référence des dépôts externes sont mesurées sur trafic synthétique, pas en production :
+
+- taux de faux positifs T3 du core : `0,004325 %`, une session humaine sur 23 119 (`isp-ai-swarm-defense/results/results.json`) ;
+- détection T3 du core sur les attaquants : `81,667637 %`, 35 064 sessions sur 42 935 (`isp-ai-swarm-defense/results/results.json`) ;
+- la détection hardened-swarm passe de `98,208687 %` sous mutation identité à `4,836543 %` sous `shuffle_order` (`swarm-redteam-fuzzer/results/redteam_results.json`).
+
+Le test de stress du pack mesure 10 000 sessions en mémoire sans sous-processus et écrit la comparaison de latence observée dans `docs/before_after.png`. La latence de bout en bout du pack, le taux de faux positifs sur trafic réel, le débit de production et le temps de reprise sont **non mesurés**.
+
+Preuves appartenant au pack, recueillies sur l'hôte de référence :
+
+- 16 décembre 2026 : `--check-only`, `--once`, chaos 21/21, audit seul, ruff, plans d'installation.
+- 23 décembre 2026 : chaos 21/21 revalidé localement après les changements de portabilité CI de `0.1.1`.
+- La CI GitHub de `0.1.0` a échoué parce que les runners n'avaient pas le dépôt core et que deux scénarios supposaient des chemins Windows ; `0.1.1` clone les quatre compagnons publics à des SHA épinglés.
+- 23 décembre 2026 : exigence pytest portée à `>=9.2.0` après CI verte sous Python 3.11 et 3.12. numpy 2.5.5 n'a pas été fusionné : il exige Python 3.12 et les jobs 3.11 ont échoué. Le plancher numpy a ensuite été porté à `>=2.4.6` après CI verte sous Python 3.11 et 3.12. Dependabot ignore numpy `>=2.5.0` et ne surveille plus cargo.
+- `python autopilot.py --check-only` renvoie le plan hors-ligne, code 0, aucun daemon et aucun secret créé. Depuis `0.1.2`, le plan contient l'URL publique du pack et indique si le fichier calibrateur core est présent. Depuis `0.1.3`, le texte opérateur public est en anglais d'abord, puis en français en dessous.
+- `python autopilot.py --once` démarre les trois daemons edge continus en mode observation et les arrête proprement, le journal enregistrant chaque démarrage et arrêt.
+- La suite adversariale passe 21 scénarios sur 21, y compris un smoke core exécutable.
+- `win11-sec-audit` tourne en mode audit seul avec le code 0.
+- `python -m ruff check .` ne signale aucun finding.
+- Les installeurs Windows et Linux produisent tous deux leur plan sans rien appliquer.
+
+### Bénéfices principaux
+
+1. Un plan de contrôle sûr par défaut pour quatre composants publics.
+2. Des preuves locales reproductibles, un IPC HMAC et une supervision bornée.
+3. Une planification d'installation rapide sous Windows et Linux durci sans appliquer de politique par défaut.
+4. Une séparation explicite entre observation et action destructive.
+5. Des tests de résilience honnêtes, y compris les angles morts connus du détecteur et l'outil de recalibration core manquant.
+
+### Risques principaux
+
+- Les seuils du détecteur sont calibrés sur trafic synthétique et exigent une calibration shadow sur trafic réel autorisé.
+- L'isolement L4 peut retirer l'accès réseau de l'hôte ; la restauration dépend de la procédure séparée du dépôt edge.
+- Les heuristiques NAT peuvent mal classer un egress partagé.
+- Le dashboard local et les journaux peuvent contenir des données opérationnelles sensibles.
+- Les dépôts externes sont licenciés et maintenus indépendamment ; ce pack ne transfère pas leur gouvernance.
+- La version du pack reste `0.x` : ce n'est pas une preuve de qualification production.
+
+### Prochaines étapes requises
+
+1. Faire tourner le pack en mode shadow sur du trafic local consenti et autorisé.
+2. Mesurer la latence de bout en bout p50/p95/p99, les faux positifs, les taux de détection, le comportement NAT, le CPU, la RAM et la croissance des journaux.
+3. Répéter l'isolement L4 et la restauration dans un laboratoire isolé.
+4. Approuver un décideur L4 nommé, des listes blanches de cibles et une procédure de restauration.
+5. Publier les artefacts mesurés avec leur provenance avant tout claim d'usage production.
+6. Garder `system.dry_run: true` et `repositories.enabled: false` jusqu'à relecture de ces preuves.
+
+### Recommandation
+
+Maintenir le statut actuel : **observation seulement, pas prêt pour la production**. Le projet fournit une fondation cohérente et publiable, mais les preuves de qualification manquantes sont une décision bloquante, pas un détail de documentation.
+
+### Gouvernance et licence
+
+JirA44 est le mainteneur principal. Le projet utilise MIT pour le pack et préserve les licences indépendantes des quatre dépôts externes. OpenSSF, OWASP et Eclipse Foundation Europe ne sont que des candidats de transfert futurs ; aucun transfert ni gouvernance de fondation n'a été acquis. Les instructions de divulgation responsable sont dans `SECURITY.md`.
+
+**Décideur :** ____________________  **Date :** __________  **Décision :** Observation / Pilote / Hold
+

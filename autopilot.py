@@ -796,23 +796,29 @@ class Superviseur:
                 self.cycle_recalibration()
                 time.sleep(intervalle)
         except KeyboardInterrupt:
-            print("\n[AUTOPILOT] Arret propre des boucliers.")
+            print("\n[AUTOPILOT] Clean stop of the shields.")
+            print("[AUTOPILOT] Arret propre des boucliers.")
         finally:
             self.arreter()
 
 
 def main(argv: list[str] | None = None) -> int:
-    parseur = argparse.ArgumentParser(description="Superviseur maitre autogere du pack de cyberdefense")
-    parseur.add_argument("--config", type=Path, default=None, help="Chemin du fichier de configuration YAML.")
-    parseur.add_argument("--bootstrap-only", action="store_true", help="Prepare les depots puis quitte.")
-    parseur.add_argument("--check-only", action="store_true", help="Affiche le plan sans rien lancer.")
-    parseur.add_argument("--once", action="store_true", help="Execute un seul cycle de watchdog puis quitte.")
+    parseur = argparse.ArgumentParser(
+        description=(
+            "Self-managed master supervisor of the cyberdefense pack. "
+            "Superviseur maitre autogere du pack de cyberdefense."
+        )
+    )
+    parseur.add_argument("--config", type=Path, default=None, help="YAML configuration path. Chemin du fichier de configuration YAML.")
+    parseur.add_argument("--bootstrap-only", action="store_true", help="Prepare repositories then quit. Prepare les depots puis quitte.")
+    parseur.add_argument("--check-only", action="store_true", help="Print the plan without starting anything. Affiche le plan sans rien lancer.")
+    parseur.add_argument("--once", action="store_true", help="Run one watchdog cycle then quit. Execute un seul cycle de watchdog puis quitte.")
     mode = parseur.add_mutually_exclusive_group()
-    mode.add_argument("--dry-run", action="store_true", help="Force le mode observation pour ce lancement.")
+    mode.add_argument("--dry-run", action="store_true", help="Force observation mode for this launch. Force le mode observation pour ce lancement.")
     mode.add_argument(
         "--enforce",
         action="store_true",
-        help="Active le mode actif des enfants ; reserve aux environnements de test valides.",
+        help="Enable active child mode; reserved for validated test environments. Active le mode actif des enfants ; reserve aux environnements de test valides.",
     )
     args = parseur.parse_args(argv)
 

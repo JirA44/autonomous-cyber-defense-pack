@@ -1,8 +1,235 @@
-# Guide opérationnel
+# Operational guide / Guide opérationnel
 
-## 1. Objet et statut
+Public repository: https://github.com/JirA44/autonomous-cyber-defense-pack
 
-Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.2` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
+## English
+
+### 1. Purpose and status
+
+This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.3`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
+
+The four components remain independent repositories:
+
+- detection: [`isp-ai-swarm-defense`](https://github.com/JirA44/isp-ai-swarm-defense);
+- edge actuation: [`win-edge-soar`](https://github.com/JirA44/win-edge-soar);
+- posture audit: [`win11-sec-audit`](https://github.com/JirA44/win11-sec-audit);
+- fuzzing: [`swarm-redteam-fuzzer`](https://github.com/JirA44/swarm-redteam-fuzzer).
+
+### 2. Prerequisites
+
+- Python 3.11 or newer. numpy 2.5+ requires Python 3.12; while CI covers 3.11, the floor stays `numpy>=2.4.6`.
+- Windows 11 for posture audit and the edge Rust actuator.
+- Linux with `systemd`, `nft`, `git`, and Python for hardened Linux installation.
+- Administrator rights only when an explicit action requires them. The pack never forces elevation.
+
+`python_soar` modules work without a mandatory external dependency. `psutil` and `PyYAML` are optional: fallbacks are provided.
+
+### 3. Safe start
+
+#### 3.1 Offline plan
+
+```powershell
+cd D:\Code\autonomous-cyber-defense-pack
+python autopilot.py --check-only
+```
+
+The JSON output contains the pack identity (`pack.url`, `pack.version`), the mode, the four repositories, the entry points, the watchdog interval, the recalibration window, whether the core calibrator is present, and the state paths. No daemon is started and the IPC secret is not created.
+
+#### 3.2 Single cycle
+
+```powershell
+python autopilot.py --once
+```
+
+Present edge daemons start with `SWARM_DRY_RUN=1` and `BELOW_NORMAL` CPU priority, then stop. One-shot commands for the engine, the audit, and the fuzzer are listed and never relaunched in a loop by the watchdog.
+
+#### 3.3 Continuous observation
+
+```powershell
+python autopilot.py
+```
+
+The watchdog keeps the configured interval, two seconds by default. Each child restarts with a limit of ten restarts per minute. Recalibration is limited to one cycle per 24-hour window.
+
+#### 3.4 Active mode
+
+```powershell
+python autopilot.py --enforce
+```
+
+This mode is reserved for the laboratory and documented human validation. It does not automatically release an L4 WAN cut: the edge actuator still requires its own safety conditions.
+
+### 4. Windows installation
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install_and_run.ps1
+```
+
+By default, the script:
+
+1. produces the JSON plan;
+2. clones nothing;
+3. runs `win11-sec-audit` in observation-only mode if the repository is present;
+4. applies no remediation;
+5. creates no scheduled task;
+6. starts `autopilot.py` in observation.
+
+Explicit options:
+
+| Option | Effect |
+|---|---|
+| `-Clone` | clones configured repositories that are absent; no pull of existing clones |
+| `-ApplyRemediation` | runs `scripts/setup_defense.ps1` from the audit repository |
+| `-Enforce` | passes `--enforce` to the autopilot |
+| `-InstallScheduledTask` | creates the `AutonomousCyberDefensePack` task; requires administrator rights |
+| `-CheckOnly` | stops the script after the plan and the audit |
+
+The script never calls `Start-Process -Verb RunAs`. If a step requires administration, the failure is explicit.
+
+### 5. Linux installation
+
+Plan only, no modification:
+
+```bash
+bash install_and_run.sh
+```
+
+Application:
+
+```bash
+sudo bash install_and_run.sh --apply
+```
+
+`--apply` installs:
+
+- `autonomous-cyber-defense.service` with `NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, emptied capabilities, and write space limited to state;
+- `autonomous-cyber-defense-firewall.service` with a dedicated `nft` table;
+- an input policy that allows loopback, established connections, and ports `80`, `443`, `8080`.
+
+`--clone` requires `--apply`. `--enforce` also requires `--apply` and must never be enabled without a risk review.
+
+### 6. Local interfaces
+
+| Interface | Address | Use |
+|---|---|---|
+| Pack dashboard | `http://127.0.0.1:9955` | state, journal, CSRF-protected action request |
+| Edge honeypot | `127.0.0.1:8898` by default (`system.soar_honeypot_port`) | capture and T3 tarpit |
+| Edge actuator | `127.0.0.1:9944` by default (`system.soar_actuator_port`) | local JSON-lines protocol |
+| TTY console | local | inspection and `CUT_WAN` / `RESTORE` requests |
+
+Port 8899 is left to the local service that already owned it on the host; port 8898 belongs to the pack. If a port stays busy, the supervisor logs `echec_demarrage_rapide` and stops no third-party process.
+
+Pack console:
+
+```powershell
+python python_soar\local_web_dashboard.py
+python python_soar\emergency_console.py
+```
+
+On the four external repositories, components start through `pack_launcher.py`: the Windows interpreter on the reference machine is in isolated mode (`python311._pth`), so `PYTHONPATH` and the current directory are ignored and `-m python_soar.honeypot` would fail. `python pack_selftest.py` validates this contract offline.
+
+The HTTP console does not execute a cut directly. It writes a command into state; the actuator remains responsible for applying it.
+
+Operator-facing console text is English first, then French underneath.
+
+### 7. Crisis handling L0 to L4
+
+#### L0 — observation
+
+- Signals collected, decision logged, no containment action.
+- Response: verify the source, the context, and known false positives.
+- Human decision: no automatic escalation.
+
+#### L1 — diversion and report
+
+- The edge rule reports an unauthorized public port or diverts a hostile session to the honeypot.
+- The NAT filter remains a heuristic; high JA4 diversity is a clue, not proof.
+- Human decision: confirm the context before keeping the rule.
+
+#### L2 — targeted stop and quarantine
+
+- The edge actuator may stop a process and quarantine a file or a task according to its protection rules.
+- Pack shedding always spares `EventLog`, `BFE`, `mpssvc`, `RemoteRegistry`, and `W32Time`.
+- Human decision: identify the process owner and preserve evidence.
+
+#### L3 — freeze of the exposed zone
+
+- Edge escalation may freeze the DMZ and block egress after several corroborating signals.
+- Review processes, the task, the IP address, and network direction before keeping the state.
+- Human decision: authorize the duration and target of each block.
+
+#### L4 — host isolation
+
+- Full isolation cuts the host network access. WAN cut and restoration are never automatic in the pack.
+- Before action: preserve the canary, logs, `runtime_state.json`, and the forensic chain.
+- Edge recovery relies on `restore_network.ps1` from `win-edge-soar`, not on the pack dashboard.
+- Human decision: explicit validation is mandatory; keep a recovery path out of ransomware reach.
+
+### 8. Canary and false positive
+
+The edge canary is a manual entry point. Enabling it may create witness files in user profiles: the watchdog never starts it.
+
+```powershell
+cd D:\Code\win-edge-soar
+.\rust_agent\target\release\win_swarm_actuator.exe canary
+```
+
+For a false positive, record the process, path, and context. Local exceptions are kept outside the repository by `feedback_reporter`.
+
+### 9. Recalibration
+
+The expected calibrator is `tools/recalibrate.py` in the core repository. It is absent from the inspected clone. In that case:
+
+- the journal contains `calibrateur absent dans le depot core`;
+- no other script is executed in its place;
+- the window stays consumed so a recalibration loop cannot start.
+
+A shadow calibration must be produced from authorized real traffic, with a strict separation of human and attacker populations.
+
+### 10. Evidence locations
+
+On Windows, default state lives under `D:\Temp\mammouth\autodefs\pack`:
+
+- `autopilot.jsonl`: supervisor decisions;
+- `runtime_state.json`: shared state;
+- `ipc_secret.key`: local HMAC secret, never in the repository;
+- `manual_override.cmd`: human action request;
+- forensic logs and component archives according to their own configuration.
+
+Never version these files. Do not transmit attacker or end-user data without anonymization.
+
+### 11. Exit tests
+
+```powershell
+python pack_selftest.py
+python tests\chaos_test_suite.py
+python tests\stress_and_visual_report.py
+python -m ruff check .
+```
+
+The chaos suite must never stop a real service. It covers 21 scenarios, including rehabilitation, shedding under constraint, the forensic chain, IPC authentication, envelope fuzzing, NAT, canary, L0 to L4 escalation, the launcher contract, and a real core smoke run. Scenario 4 checks secondary services of the current OS (Windows: `SSDPSRV` / `WinRM` / `LanmanServer`; Linux: `avahi-daemon` / `ssh` / `smbd`). Scenario 17 detects `win_swarm_actuator.exe` on Windows and `linux_swarm_actuator` on Linux. The core smoke (scenario 21) requires the core repository: locally through `config.yaml`, in CI through `SWARM_PACK_CORE_PATH`. Stress measures 10,000 in-memory sessions and produces `docs/before_after.png`.
+
+### 12. Criteria for leaving observation mode
+
+Before `--enforce`, document at least:
+
+- false-positive and false-negative rates on authorized real traffic;
+- end-to-end latency p50, p95, p99, and maximum;
+- NAT behavior in a shared environment;
+- network restoration proof;
+- allowlist of critical processes and services;
+- on-call procedure and L4 decision owner;
+- validation that the canary, logs, and forensic chain are protected.
+
+Without this evidence, the correct status remains **observation**.
+
+---
+
+## Français
+
+### 1. Objet et statut
+
+Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.3` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
 
 Les quatre briques restent des dépôts indépendants :
 
@@ -11,7 +238,7 @@ Les quatre briques restent des dépôts indépendants :
 - audit posture : [`win11-sec-audit`](https://github.com/JirA44/win11-sec-audit) ;
 - fuzzing : [`swarm-redteam-fuzzer`](https://github.com/JirA44/swarm-redteam-fuzzer).
 
-## 2. Prérequis
+### 2. Prérequis
 
 - Python 3.11 ou plus récent. numpy 2.5+ exige Python 3.12 ; tant que la CI couvre 3.11, le plancher reste `numpy>=2.4.6`.
 - Windows 11 pour l'audit de posture et l'actuateur Rust edge.
@@ -20,9 +247,9 @@ Les quatre briques restent des dépôts indépendants :
 
 Les modules de `python_soar` fonctionnent sans dépendance externe obligatoire. `psutil` et `PyYAML` sont facultatifs : des replis sont fournis.
 
-## 3. Démarrage sûr
+### 3. Démarrage sûr
 
-### 3.1 Plan hors-ligne
+#### 3.1 Plan hors-ligne
 
 ```powershell
 cd D:\Code\autonomous-cyber-defense-pack
@@ -31,7 +258,7 @@ python autopilot.py --check-only
 
 La sortie JSON contient l'identité du pack (`pack.url`, `pack.version`), le mode, les quatre dépôts, les points d'entrée, l'intervalle du watchdog, la fenêtre de recalibration, la présence du calibrateur core et les chemins de l'état. Aucun daemon n'est lancé et le secret IPC n'est pas créé.
 
-### 3.2 Cycle unique
+#### 3.2 Cycle unique
 
 ```powershell
 python autopilot.py --once
@@ -39,7 +266,7 @@ python autopilot.py --once
 
 Les daemons edge présents sont démarrés avec `SWARM_DRY_RUN=1`, une priorité CPU `BELOW_NORMAL`, puis arrêtés. Les commandes one-shot du moteur, de l'audit et du fuzzer sont listées mais jamais relancées en boucle par le watchdog.
 
-### 3.3 Observation continue
+#### 3.3 Observation continue
 
 ```powershell
 python autopilot.py
@@ -47,7 +274,7 @@ python autopilot.py
 
 Le watchdog conserve l'intervalle configuré, deux secondes par défaut. Chaque enfant est redémarré avec une limite de dix redémarrages par minute. La recalibration est limitée à un cycle par fenêtre de 24 heures.
 
-### 3.4 Mode actif
+#### 3.4 Mode actif
 
 ```powershell
 python autopilot.py --enforce
@@ -55,7 +282,7 @@ python autopilot.py --enforce
 
 Ce mode est réservé au laboratoire et à une validation humaine documentée. Il ne libère pas automatiquement une coupure WAN L4 : l'actuateur edge exige toujours ses conditions de sécurité propres.
 
-## 4. Installation Windows
+### 4. Installation Windows
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_and_run.ps1
@@ -82,7 +309,7 @@ Options explicites :
 
 Le script n'appelle jamais `Start-Process -Verb RunAs`. Si une étape exige l'administration, l'échec est explicite.
 
-## 5. Installation Linux
+### 5. Installation Linux
 
 Plan uniquement, aucune modification :
 
@@ -104,7 +331,7 @@ Le mode `--apply` installe :
 
 `--clone` exige `--apply`. `--enforce` exige également `--apply` et ne doit jamais être activé sans revue du risque.
 
-## 6. Interfaces locales
+### 6. Interfaces locales
 
 | Interface | Adresse | Usage |
 |---|---|---|
@@ -113,9 +340,7 @@ Le mode `--apply` installe :
 | Actuateur edge | `127.0.0.1:9944` par défaut (`system.soar_actuator_port`) | protocole JSON-lines local |
 | Console TTY | locale | inspection et demandes `CUT_WAN` / `RESTORE` |
 
-Le port 8899 est laissé au service local qui l'occupait déjà sur la machine hôte ; le port 8898
-est celui du pack. Si un port reste occupé, le superviseur journalise `echec_demarrage_rapide`
-et n'arrête aucun processus tiers.
+Le port 8899 est laissé au service local qui l'occupait déjà sur la machine hôte ; le port 8898 est celui du pack. Si un port reste occupé, le superviseur journalise `echec_demarrage_rapide` et n'arrête aucun processus tiers.
 
 Console du pack :
 
@@ -124,47 +349,46 @@ python python_soar\local_web_dashboard.py
 python python_soar\emergency_console.py
 ```
 
-Sur les quatre dépôts externes, les briques sont lancées par `pack_launcher.py` : l'interpréteur
-Windows de la machine est en mode isolé (`python311._pth`), donc `PYTHONPATH` et le répertoire
-courant sont ignorés et `-m python_soar.honeypot` échouerait. `python pack_selftest.py` valide
-ce contrat hors ligne.
+Sur les quatre dépôts externes, les briques sont lancées par `pack_launcher.py` : l'interpréteur Windows de la machine est en mode isolé (`python311._pth`), donc `PYTHONPATH` et le répertoire courant sont ignorés et `-m python_soar.honeypot` échouerait. `python pack_selftest.py` valide ce contrat hors ligne.
 
 La console HTTP n'exécute pas directement une coupure. Elle écrit une commande dans l'état ; l'actuateur reste responsable de son application.
 
-## 7. Gestion de crise L0 à L4
+Le texte opérateur de la console est en anglais d'abord, puis en français en dessous.
 
-### L0 — observation
+### 7. Gestion de crise L0 à L4
+
+#### L0 — observation
 
 - Signaux collectés, décision journalisée, aucune action de confinement.
 - Réponse : vérifier la source, le contexte et les faux positifs connus.
 - Décision humaine : aucune escalade automatique.
 
-### L1 — déviation et rapport
+#### L1 — déviation et rapport
 
 - La règle edge signale un port public non autorisé ou dévie une session hostile vers le honeypot.
 - Le filtre NAT reste une heuristique ; une forte diversité JA4 est un indice, pas une preuve.
 - Décision humaine : confirmer le contexte avant de maintenir la règle.
 
-### L2 — arrêt ciblé et quarantaine
+#### L2 — arrêt ciblé et quarantaine
 
 - L'actuateur edge peut arrêter un processus et mettre en quarantaine un fichier ou une tâche selon ses règles de protection.
 - Le delestage du pack épargne toujours `EventLog`, `BFE`, `mpssvc`, `RemoteRegistry` et `W32Time`.
 - Décision humaine : identifier le propriétaire du processus et conserver les preuves.
 
-### L3 — gel de la zone exposée
+#### L3 — gel de la zone exposée
 
 - L'escalade edge peut geler la DMZ et bloquer l'egress après plusieurs signaux concordants.
 - Examiner les processus, la tâche, l'adresse IP et la direction réseau avant de maintenir l'état.
 - Décision humaine : autoriser la durée et la cible de chaque blocage.
 
-### L4 — isolement du poste
+#### L4 — isolement du poste
 
 - L'isolement complet coupe l'accès réseau du poste. La coupure WAN et la restauration ne sont jamais automatiques dans le pack.
 - Avant action : conserver le canary, les journaux, l'état `runtime_state.json` et la chaîne forensique.
 - La reprise edge repose sur `restore_network.ps1` de `win-edge-soar`, pas sur le dashboard du pack.
 - Décision humaine : validation explicite obligatoire ; conserver un chemin de reprise hors de portée du ransomware.
 
-## 8. Canary et faux positif
+### 8. Canary et faux positif
 
 Le canary edge est un point d'entrée manuel. Son activation peut créer des fichiers témoins dans les profils utilisateur : elle n'est jamais lancée par le watchdog.
 
@@ -175,7 +399,7 @@ cd D:\Code\win-edge-soar
 
 Pour un faux positif, enregistrer le processus, le chemin et le contexte. Les exceptions locales sont conservées hors du dépôt par le module `feedback_reporter`.
 
-## 9. Recalibration
+### 9. Recalibration
 
 Le calibrateur attendu est `tools/recalibrate.py` dans le dépôt core. Il est absent du clone consulté. Dans ce cas :
 
@@ -185,7 +409,7 @@ Le calibrateur attendu est `tools/recalibrate.py` dans le dépôt core. Il est a
 
 Une calibration shadow doit être produite à partir du trafic réel autorisé, avec séparation stricte des populations humaines et attaquantes.
 
-## 10. Emplacement des preuves
+### 10. Emplacement des preuves
 
 Sur Windows, l'état par défaut est sous `D:\Temp\mammouth\autodefs\pack` :
 
@@ -195,9 +419,9 @@ Sur Windows, l'état par défaut est sous `D:\Temp\mammouth\autodefs\pack` :
 - `manual_override.cmd` : demande d'action humaine ;
 - journaux forensiques et archives des briques selon leur configuration propre.
 
-Ne jamais versionner ces fichiers. Ne pas transmettre de données d'atttaquant ou d'utilisateurs finaux sans anonymisation.
+Ne jamais versionner ces fichiers. Ne pas transmettre de données d'attaquant ou d'utilisateurs finaux sans anonymisation.
 
-## 11. Tests de sortie de zone
+### 11. Tests de sortie de zone
 
 ```powershell
 python pack_selftest.py
@@ -206,17 +430,9 @@ python tests\stress_and_visual_report.py
 python -m ruff check .
 ```
 
-La suite de chaos ne doit jamais arrêter un service réel. Elle couvre 21 scénarios, dont la
-réhabilitation, le delestage sous contrainte, la chaîne forensique, l'authentification IPC, le
-fuzzing d'enveloppe, le NAT, le canary, l'escalade L0 à L4, le contrat du lanceur et l'exécution
-réelle du smoke core. Le scénario 4 vérifie les services secondaires de l'OS courant
-(Windows : `SSDPSRV` / `WinRM` / `LanmanServer` ; Linux : `avahi-daemon` / `ssh` / `smbd`).
-Le scénario 17 détecte `win_swarm_actuator.exe` sous Windows et `linux_swarm_actuator` sous Linux.
-Le smoke core (scénario 21) exige que le dépôt core soit présent : en local via `config.yaml`,
-en CI via `SWARM_PACK_CORE_PATH`. Le stress mesure 10 000 sessions en mémoire et produit
-`docs/before_after.png`.
+La suite de chaos ne doit jamais arrêter un service réel. Elle couvre 21 scénarios, dont la réhabilitation, le delestage sous contrainte, la chaîne forensique, l'authentification IPC, le fuzzing d'enveloppe, le NAT, le canary, l'escalade L0 à L4, le contrat du lanceur et l'exécution réelle du smoke core. Le scénario 4 vérifie les services secondaires de l'OS courant (Windows : `SSDPSRV` / `WinRM` / `LanmanServer` ; Linux : `avahi-daemon` / `ssh` / `smbd`). Le scénario 17 détecte `win_swarm_actuator.exe` sous Windows et `linux_swarm_actuator` sous Linux. Le smoke core (scénario 21) exige que le dépôt core soit présent : en local via `config.yaml`, en CI via `SWARM_PACK_CORE_PATH`. Le stress mesure 10 000 sessions en mémoire et produit `docs/before_after.png`.
 
-## 12. Critères de sortie de mode observation
+### 12. Critères de sortie de mode observation
 
 Avant `--enforce`, documenter au minimum :
 

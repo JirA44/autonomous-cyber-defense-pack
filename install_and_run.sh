@@ -17,9 +17,12 @@ usage() {
     cat <<'EOF'
 Usage: install_and_run.sh [--apply] [--clone] [--enforce]
 
-  --apply    installe et active systemd + nftables ; absent, seul le plan est affiche
-  --clone    autorise le clone des depots absents ; exige --apply
-  --enforce  lance autopilot en mode actif ; exige --apply et une validation humaine
+  --apply    install and enable systemd + nftables; if absent, only the plan is printed
+             installe et active systemd + nftables ; absent, seul le plan est affiche
+  --clone    allow clone of missing repositories; requires --apply
+             autorise le clone des depots absents ; exige --apply
+  --enforce  start autopilot in active mode; requires --apply and human validation
+             lance autopilot en mode actif ; exige --apply et une validation humaine
 EOF
 }
 
@@ -183,6 +186,7 @@ clone_repositories() {
 }
 
 dry_run() {
+    printf '%s\n' '=== AUTONOMOUS CYBER DEFENSE PLAN (NO CHANGE APPLIED) ==='
     printf '%s\n' '=== PLAN AUTONOMOUS CYBER DEFENSE (AUCUNE MODIFICATION APPLIQUEE) ==='
     printf '%s\n' "$PLAN_JSON"
     printf '%s\n' '--- DEPOTS PREVUS ---'
@@ -195,6 +199,7 @@ dry_run() {
     firewall_unit_content
     printf '%s\n' '--- REGLE NFTABLES ---'
     nft_content
+    printf '%s\n' '=== END OF PLAN: use --apply to install ==='
     printf '%s\n' '=== FIN DU PLAN : utiliser --apply pour installer ==='
 }
 
@@ -219,6 +224,7 @@ apply_installation() {
     if [[ "$REPOSITORIES_ENABLED" == true || "$CLONE" == true ]]; then
         clone_repositories
     else
+        printf '[INSTALL] No clone: repositories.enabled=false and --clone absent.\n'
         printf '[INSTALL] Aucun clone : repositories.enabled=false et --clone absent.\n'
     fi
 
@@ -237,7 +243,9 @@ apply_installation() {
     systemctl daemon-reload
     systemctl enable --now autonomous-cyber-defense-firewall.service
     systemctl enable --now autonomous-cyber-defense.service
+    printf '[INSTALL] Pack service: autonomous-cyber-defense.service\n'
     printf '[INSTALL] Service pack: autonomous-cyber-defense.service\n'
+    printf '[INSTALL] Firewall service: autonomous-cyber-defense-firewall.service\n'
     printf '[INSTALL] Service pare-feu: autonomous-cyber-defense-firewall.service\n'
     printf '[INSTALL] Journal: journalctl -u autonomous-cyber-defense.service\n'
 }

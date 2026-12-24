@@ -47,11 +47,11 @@ ETAT = StateSync(STATE_FILE)
 
 
 HTML_PAGE = """<!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Console de Crise & Audit - Swarm Defense</title>
+<title>Crisis Console and Audit - Swarm Defense</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; margin: 20px auto; max-width: 960px; padding: 0 12px; }
   .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
@@ -68,51 +68,64 @@ HTML_PAGE = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-  <h1>Autonomous Cyber Defense - Console Locale (Hors-Ligne)</h1>
+  <h1>Autonomous Cyber Defense - Local Offline Console</h1>
+  <p>Console locale hors-ligne</p>
+  <p class="warn">Observation mode by default. The actions below are recorded and executed by the agent, never directly by the page.</p>
   <p class="warn">Mode observation par defaut. Les actions ci-dessous sont enregistrees et executees par l'agent, jamais directement par la page.</p>
 
   <div class="card">
-    <h2>Etat actuel : <span id="lvl" class="badge L0">CHARGEMENT...</span></h2>
-    <p>CPU : <b id="cpu">-</b>% | RAM : <b id="ram">-</b>% | Essaims bloques (T3) : <b id="t3">0</b> | NAT epargnes : <b id="nat">0</b> | Mode : <b id="mode">-</b></p>
-    <button class="btn-kill" onclick="sendCmd('CUT_WAN')">URGENCE : COUPURE INTERNET (L4)</button>
-    <button class="btn-safe" onclick="sendCmd('RESTORE')">RETABLIR LE RESEAU</button>
+    <h2>Current state / Etat actuel : <span id="lvl" class="badge L0">LOADING / CHARGEMENT...</span></h2>
+    <p>CPU : <b id="cpu">-</b>% | RAM : <b id="ram">-</b>% | Blocked swarms (T3) / Essaims bloques (T3) : <b id="t3">0</b> | Spared NAT / NAT epargnes : <b id="nat">0</b> | Mode : <b id="mode">-</b></p>
+    <button class="btn-kill" onclick="sendCmd('CUT_WAN')">EMERGENCY: CUT INTERNET (L4)</button>
+    <div>URGENCE : COUPURE INTERNET (L4)</div>
+    <button class="btn-safe" onclick="sendCmd('RESTORE')">RESTORE THE NETWORK</button>
+    <div>RETABLIR LE RESEAU</div>
   </div>
 
   <div class="card">
-    <h3>Journal temps reel</h3>
-    <pre id="logs">En attente de telemetrie...</pre>
+    <h3>Live journal</h3>
+    <p>Journal temps reel</p>
+    <pre id="logs">Waiting for telemetry...
+En attente de telemetrie...</pre>
   </div>
 
   <div class="card">
-    <h3>Remarque, critique & correction rapide de faux positif</h3>
+    <h3>Remark, criticism, and quick false-positive correction</h3>
+    <p>Remarque, critique et correction rapide de faux positif</p>
     <div class="grid">
       <div>
-        <label for="fb_cat">Categorie</label>
+        <label for="fb_cat">Category</label>
+        <div>Categorie</div>
         <select id="fb_cat">
-          <option value="FALSE_POSITIVE">Faux positif (blocage injustifie)</option>
-          <option value="SYSTEM_CONFLICT">Conflit systeme / logiciel particulier</option>
-          <option value="TUNING_IDEA">Idee d'amelioration / reglage de seuil</option>
-          <option value="BUG">Defaut fonctionnel</option>
+          <option value="FALSE_POSITIVE">False positive (unjustified block) / Faux positif (blocage injustifie)</option>
+          <option value="SYSTEM_CONFLICT">System / specific software conflict / Conflit systeme / logiciel particulier</option>
+          <option value="TUNING_IDEA">Improvement idea / threshold tuning / Idee d'amelioration / reglage de seuil</option>
+          <option value="BUG">Functional defect / Defaut fonctionnel</option>
         </select>
       </div>
       <div>
-        <label for="fb_ctx">Systeme / environnement concerne</label>
-        <input id="fb_ctx" type="text" placeholder="Ex: Windows 11 + OneDrive, Linux Docker...">
+        <label for="fb_ctx">System / environment concerned</label>
+        <div>Systeme / environnement concerne</div>
+        <input id="fb_ctx" type="text" placeholder="E.g. Windows 11 + OneDrive, Linux Docker...">
       </div>
     </div>
     <div class="grid">
       <div>
-        <label for="fb_proc">Processus en liste blanche (optionnel)</label>
-        <input id="fb_proc" type="text" placeholder="Ex: onedrive.exe">
+        <label for="fb_proc">Allowlisted process (optional)</label>
+        <div>Processus en liste blanche (optionnel)</div>
+        <input id="fb_proc" type="text" placeholder="E.g. onedrive.exe">
       </div>
       <div>
-        <label for="fb_ip">IP en liste blanche (optionnel)</label>
-        <input id="fb_ip" type="text" placeholder="Ex: 192.168.1.50">
+        <label for="fb_ip">Allowlisted IP (optional)</label>
+        <div>IP en liste blanche (optionnel)</div>
+        <input id="fb_ip" type="text" placeholder="E.g. 192.168.1.50">
       </div>
     </div>
-    <label for="fb_desc">Description detaillee</label>
-    <textarea id="fb_desc" rows="2" placeholder="Decrivez ce qui s'est passe..."></textarea>
-    <button class="btn-info" onclick="sendFeedback()">Enregistrer la remarque et appliquer l'exception</button>
+    <label for="fb_desc">Detailed description</label>
+    <div>Description detaillee</div>
+    <textarea id="fb_desc" rows="2" placeholder="Describe what happened... / Decrivez ce qui s'est passe..."></textarea>
+    <button class="btn-info" onclick="sendFeedback()">Save the remark and apply the exception</button>
+    <div>Enregistrer la remarque et appliquer l'exception</div>
     <span id="fb_status" style="margin-left:10px; color:#3fb950;"></span>
   </div>
 
@@ -123,13 +136,13 @@ async function refresh() {
   if (!res.ok) return;
   const data = await res.json();
   const lvl = document.getElementById('lvl');
-  lvl.textContent = 'PALIER L' + data.level;
+  lvl.textContent = 'LEVEL L' + data.level + ' / PALIER L' + data.level;
   lvl.className = 'badge L' + data.level;
   document.getElementById('cpu').textContent = data.cpu;
   document.getElementById('ram').textContent = data.ram;
   document.getElementById('t3').textContent = data.t3_blocked;
   document.getElementById('nat').textContent = data.nat_spared;
-  document.getElementById('mode').textContent = data.dry_run ? 'observation' : 'actif';
+  document.getElementById('mode').textContent = data.dry_run ? 'observation' : 'active / actif';
   document.getElementById('logs').textContent = (data.events || []).map(e => new Date(e.ts * 1000).toISOString() + ' - ' + e.message).join('\\n');
 }
 async function sendCmd(action) {
@@ -143,17 +156,17 @@ async function sendCmd(action) {
 async function sendFeedback() {
   const payload = {
     category: document.getElementById('fb_cat').value,
-    system_context: document.getElementById('fb_ctx').value || 'Non precise',
+    system_context: document.getElementById('fb_ctx').value || 'Not specified / Non precise',
     whitelisted_process: document.getElementById('fb_proc').value.trim() || null,
     whitelisted_ip: document.getElementById('fb_ip').value.trim() || null,
-    description: document.getElementById('fb_desc').value.trim() || 'Aucune description'
+    description: document.getElementById('fb_desc').value.trim() || 'No description / Aucune description'
   };
   const res = await fetch('/api/feedback', {
     method: 'POST',
     headers: {'Content-Type': 'application/json', 'X-CSRF-Token': JETON},
     body: JSON.stringify(payload)
   });
-  document.getElementById('fb_status').textContent = res.ok ? 'Remarque enregistree et exception appliquee.' : 'Echec (' + res.status + ')';
+  document.getElementById('fb_status').textContent = res.ok ? 'Remark saved and exception applied. / Remarque enregistree et exception appliquee.' : 'Failed / Echec (' + res.status + ')';
   if (res.ok) document.getElementById('fb_desc').value = '';
   setTimeout(() => { document.getElementById('fb_status').textContent = ''; }, 4000);
 }
@@ -279,6 +292,7 @@ def build_server(host: str = HOST, port: int = PORT) -> HTTPServer:
 
 def main() -> int:
     serveur = build_server()
+    print(f"[WEB-CONSOLE] Local console ready on http://{HOST}:{PORT} (CSRF token active)")
     print(f"[WEB-CONSOLE] Console locale prete sur http://{HOST}:{PORT} (jeton CSRF actif)")
     thread = threading.Thread(target=serveur.serve_forever, daemon=True)
     thread.start()
@@ -286,6 +300,7 @@ def main() -> int:
         while True:
             thread.join(1.0)
     except KeyboardInterrupt:
+        print("[WEB-CONSOLE] Stopped.")
         print("[WEB-CONSOLE] Arret.")
         serveur.shutdown()
     return 0

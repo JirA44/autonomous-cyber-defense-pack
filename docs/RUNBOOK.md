@@ -1,8 +1,12 @@
 # Operational Runbook
 
+Public repository: https://github.com/JirA44/autonomous-cyber-defense-pack
+
+## English
+
 ## 1. Scope and status
 
-This runbook operates version `0.1.2` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
+This runbook operates version `0.1.3` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
 
 - detection and calibration: `isp-ai-swarm-defense` ;
 - Windows edge actuation: `win-edge-soar` ;
@@ -216,3 +220,222 @@ Linux application requires `--apply` and root. It installs hardened systemd unit
 A release is acceptable only when CI passes on Windows and Linux for Python 3.11 and 3.12, the chaos suite exits with code 0, the stress report exits with code 0 and produces a valid PNG, secrets are absent, `dry_run` and repository management remain disabled by default, and the documentation matches the shipped commands. Keep `numpy>=2.4.6` while Python 3.11 remains in the matrix; numpy 2.5+ requires Python 3.12. Dependabot ignores `numpy` versions `>=2.5.0` for that reason and does not watch cargo, because the pack has no `Cargo.toml`.
 
 No release note may claim production readiness without the qualification evidence listed in this runbook.
+
+---
+
+## Français
+
+# Runbook opérationnel
+
+## 1. Portée et statut
+
+Ce runbook exploite la version `0.1.3` de [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). Le pack est un orchestrateur local de quatre composants publics indépendants :
+
+- détection et calibration : `isp-ai-swarm-defense` ;
+- actuation edge Windows : `win-edge-soar` ;
+- audit de posture Windows 11 : `win11-sec-audit` ;
+- fuzzing adversarial : `swarm-redteam-fuzzer`.
+
+L'état par défaut est **Shadow Mode / observation**. Le pack n'a pas été qualifié comme service de production. `--enforce` est un contrôle de laboratoire et d'approbation explicite, pas une recommandation de déploiement.
+
+## 2. Référence opérateur
+
+```powershell
+cd D:\Code\autonomous-cyber-defense-pack
+python autopilot.py --check-only
+python autopilot.py --once
+python autopilot.py
+```
+
+Résultats attendus :
+
+| Commande | Résultat attendu |
+|---|---|
+| `--check-only` | plan JSON seulement ; contient l'URL du pack et indique si `tools/recalibrate.py` du core est présent ; aucun daemon et aucun secret IPC |
+| `--once` | un cycle de watchdog ; les daemons présents démarrent en observation puis s'arrêtent proprement |
+| sans option | observation continue avec l'intervalle watchdog de deux secondes |
+| `--enforce` | mode actif des enfants ; action opérateur explicite uniquement |
+
+Lancer les tests de contrat avant une release candidate :
+
+```powershell
+python pack_selftest.py
+python tests\chaos_test_suite.py
+python tests\stress_and_visual_report.py
+python -m ruff check .
+```
+
+La suite de chaos exécute 21 scénarios et ne doit jamais arrêter un service réel. Le script de stress mesure 10 000 sessions en mémoire et écrit `docs/before_after.png`. Il ne crée pas de sous-processus, n'utilise pas le multiprocessing, ne dort pas et n'estime pas de valeur manquante.
+
+L'interpréteur Windows de l'hôte de référence est compilé en mode isolé (`python311._pth`), donc `PYTHONPATH` et le répertoire courant sont ignorés. Les briques externes démarrent donc via `pack_launcher.py`, qui insère explicitement la racine du dépôt cible dans `sys.path`. `pack_selftest.py` vérifie ce contrat hors ligne.
+
+## 3. Contrôles de configuration
+
+La CI GitHub clone les quatre dépôts compagnons publics à des SHA épinglés sous `companions/` et surcharge les chemins avec `SWARM_PACK_CORE_PATH`, `SWARM_PACK_EDGE_PATH`, `SWARM_PACK_AUDIT_PATH` et `SWARM_PACK_FUZZER_PATH`. L'état du runner utilise `SWARM_PACK_STATE_DIR` et `SWARM_TEST_TMP`. Ces surcharges n'activent pas le clone à l'exécution et ne désactivent pas `dry_run`.
+
+Le `config.yaml` livré doit conserver :
+
+```yaml
+system:
+  dry_run: true
+  soar_honeypot_port: 8898
+  soar_actuator_port: 9944
+repositories:
+  enabled: false
+network_protection:
+  allowed_public_ports: [80, 443, 8080]
+siem_telemetry:
+  enabled: false
+dashboard:
+  host: "127.0.0.1"
+  port: 9955
+```
+
+Le port 8899 est laissé au service local qui l'occupe déjà sur l'hôte de référence ; le pack utilise 8898. Les deux services edge restent sur la boucle locale. Si un port est occupé, le superviseur journalise `echec_demarrage_rapide` et n'arrête jamais un processus tiers.
+
+Les services critiques protégés sont `EventLog`, `BFE`, `mpssvc`, `RemoteRegistry` et `W32Time`.
+
+Les chemins de dépôt sont des défauts locaux. Un chemin manquant n'est cloné depuis son URL GitHub que lorsque la gestion des dépôts est explicitement activée. Les clones locaux existants ne sont jamais tirés par le superviseur.
+
+## 4. Inventaire des services
+
+| Service | Dépôt | Type | Démarrage automatique |
+|---|---|---|---|
+| `core_engine` | core | CLI de benchmark one-shot | non |
+| `edge_honeypot` | edge | daemon | oui, mode observation |
+| `edge_soar_bridge` | edge | daemon | oui, mode observation |
+| `edge_rust_actuator` | edge | daemon | oui, mode observation |
+| `edge_canary_tripwire` | edge | daemon explicite | non |
+| `win11_audit` | audit | one-shot | non |
+| `win11_remediation` | audit | one-shot explicite | non |
+| `redteam_fuzzer` | fuzzer | one-shot lourd | non |
+
+Les enfants continus reçoivent la priorité CPU `BELOW_NORMAL` sous Windows (`SetPriorityClass`) et la valeur nice POSIX `10` (`setpriority`). Le watchdog utilise l'intervalle et le taux de redémarrage configurés.
+
+## 5. Playbook d'incident
+
+### 5.1 Triage initial
+
+1. Noter l'heure d'alerte, l'hôte source, l'opérateur et le niveau courant.
+2. Lancer `python autopilot.py --check-only` pour confirmer la configuration prévue.
+3. Inspecter le dashboard local sur `http://127.0.0.1:9955`.
+4. Relire `D:\Temp\mammouth\autodefs\pack\autopilot.jsonl` et `runtime_state.json`.
+5. Corréler le journal de décision edge et la chaîne forensique du dépôt edge.
+6. Vérifier si le signal est un NAT connu, un transfert massif, un updater de confiance ou un faux positif local.
+
+Ne pas redémarrer l'hôte ni effacer les preuves avant d'avoir capturé l'état local et les artefacts forensiques.
+
+### 5.2 Matrice des niveaux
+
+| Niveau | Activité automatique | Porte humaine |
+|---|---|---|
+| L0 | collecter, scorer, journaliser | confirmer la qualité du signal |
+| L1 | signaler les ports publics, dévier vers le honeypot selon les règles edge | valider la cible et la durée |
+| L2 | arrêt ciblé de processus, quarantaine de fichier ou désactivation de tâche selon les règles edge | valider l'impact métier et conserver les preuves |
+| L3 | gel DMZ et blocage d'egress après signaux concordants | approuver le périmètre et l'expiration |
+| L4 | isolement complet / coupure WAN via l'actuateur edge | approbation humaine explicite ; aucune restauration automatique |
+
+Le delesteur de services du pack a ses propres politiques L1-L4. Il ne doit jamais arrêter les cinq services critiques protégés listés plus haut.
+
+### 5.3 Procédure L4
+
+1. Confirmer que les preuves sont indépendantes et actuelles.
+2. Confirmer qu'un chemin de restauration testé existe hors de l'hôte potentiellement compromis.
+3. Noter l'approbateur et la raison dans le journal d'incident.
+4. Demander l'action L4 de l'actuateur edge via son interface locale supportée.
+5. Vérifier la perte d'accessibilité et surveiller la disponibilité de la console et des journaux locaux.
+6. Garder l'hôte isolé jusqu'à la collecte forensique et l'approbation du propriétaire métier.
+7. Restaurer uniquement avec la procédure `restore_network.ps1` du dépôt edge, puis valider le routage et les services critiques.
+
+Le dashboard et le TTY du pack enregistrent seulement une commande. Ils ne remplacent pas la procédure de restauration edge.
+
+## 6. NAT et faux positifs
+
+Le seuil d'entropie NAT est une heuristique. Une forte diversité JA4 peut refléter un NAT d'entreprise ou mobile et n'est pas une preuve d'attaque. Noter l'egress concerné, comparer avec les egress partagés connus, et préférer un traitement en rapport seul tant que le contexte est inconnu.
+
+Pour un faux positif, noter le processus, le chemin, le contexte et le comportement attendu. `python_soar/feedback_reporter.py` stocke les exceptions locales hors du contrôle de version. Relire les exceptions avant de les réutiliser sur un autre hôte.
+
+## 7. Traitement du canary
+
+Le canary Rust est un service explicite. Il peut créer des fichiers témoins sous les profils utilisateur et est donc exclu du démarrage automatique.
+
+```powershell
+cd D:\Code\win-edge-soar
+.\rust_agent\target\release\win_swarm_actuator.exe canary
+```
+
+Une altération de canary est un signal de classe L4, pas une instruction automatique de couper le WAN. Valider d'abord l'identité du fichier, la lignée du processus et des preuves indépendantes.
+
+## 8. Emplacement des preuves
+
+Racine d'état Windows par défaut :
+
+```text
+D:\Temp\mammouth\autodefs\pack
+```
+
+Artefacts attendus :
+
+- `autopilot.jsonl` — décisions du superviseur ;
+- `runtime_state.json` — état opérationnel partagé ;
+- `ipc_secret.key` — secret HMAC local, jamais commité ;
+- `manual_override.cmd` — action humaine demandée ;
+- journaux de décision, de capture et forensiques edge dans leurs propres répertoires d'état.
+
+Ne pas publier de journaux bruts. Masquer identifiants utilisateur, adresses internes, jetons et charges attaquant selon la politique locale.
+
+## 9. Repli de recalibration
+
+Le point d'entrée core attendu est `tools/recalibrate.py`. Il est absent du clone inspecté. Le superviseur doit signaler le calibrateur manquant, n'exécuter aucun substitut, et consommer la fenêtre configurée afin de ne pas créer de boucle de retry.
+
+Une vraie procédure de calibration doit utiliser du trafic local autorisé, séparer les jeux humains d'entraînement et de validation, et exclure les données attaquant de l'ajustement de seuil. Noter la provenance du jeu et reproduire la commande avant d'utiliser un seuil.
+
+## 10. Plan de qualification
+
+Le pack ne fournit pas aujourd'hui de performance de production de bout en bout. Avant de passer `dry_run` à `false`, mesurer et publier :
+
+| Métrique | Méthode | Preuve d'acceptation |
+|---|---|---|
+| latence de décision de bout en bout | trafic autorisé proche de la production | distributions p50, p95, p99 et maximum |
+| taux de faux positifs | trafic légitime hors échantillon | compte, dénominateur et fenêtre |
+| taux de détection | rejeu d'attaque autorisé | compte, dénominateur et jeu de mutations |
+| comportement NAT | test d'egress partagé | taux de faux positifs et d'exemption |
+| temps de reprise | répétition L4 | temps de restauration mesuré et contrôles de service |
+| usage des ressources | observation 24 h | CPU, RAM, croissance des journaux et redémarrages enfants |
+| intégrité forensique | test d'altération | détection des enregistrements modifiés, manquants et réordonnés |
+
+Une métrique sans fichier source est marquée **non mesurée**. Ne pas transformer un résultat de simulateur en claim de production.
+
+## 11. Contrôles d'installation Windows et Linux
+
+Windows :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install_and_run.ps1
+```
+
+Linux par défaut : plan seulement :
+
+```bash
+bash install_and_run.sh
+```
+
+L'application Linux exige `--apply` et root. Elle installe des unités systemd durcies et une table nftables dédiée. L'installeur ne s'élève jamais lui-même. La remédiation Windows et la création de tâche planifiée exigent leurs propres interrupteurs explicites.
+
+## 12. Dépannage
+
+| Symptôme | Contrôle | Réponse sûre |
+|---|---|---|
+| daemon signalé absent | chemin du dépôt et fichier d'entrée | corriger le chemin local ; ne pas cloner sauf activation explicite |
+| l'enfant redémarre en boucle | code de retour, journaux, import de dépendance | garder la limite de redémarrage ; corriger la dépendance |
+| pas de recalibration | présence de `tools/recalibrate.py` | garder le mode dégradé ; ne pas substituer un script non vérifié |
+| dashboard indisponible | port `127.0.0.1:9955` et droits de l'état local | arrêter l'instance en double ; garder la liaison locale |
+| faux positif NAT | egress partagé et distribution JA4 | ajouter une exception relue par l'opérateur ; ne pas affaiblir la preuve globalement |
+| L4 non restaurable | `restore_network.ps1` edge et copie hors ligne | conserver l'isolement ; utiliser la procédure edge testée |
+
+## 13. Porte de release
+
+Une release n'est acceptable que si la CI passe sous Windows et Linux pour Python 3.11 et 3.12, si la suite de chaos sort avec le code 0, si le rapport de stress sort avec le code 0 et produit un PNG valide, si les secrets sont absents, si `dry_run` et la gestion des dépôts restent désactivés par défaut, et si la documentation correspond aux commandes livrées. Garder `numpy>=2.4.6` tant que Python 3.11 reste dans la matrice ; numpy 2.5+ exige Python 3.12. Dependabot ignore donc `numpy` `>=2.5.0` et ne surveille pas cargo, car le pack n'a pas de `Cargo.toml`.
+
+Aucune note de release ne peut revendiquer une aptitude production sans les preuves de qualification listées dans ce runbook. Le texte opérateur public est en anglais d'abord, puis en français en dessous.
+

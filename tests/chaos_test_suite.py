@@ -257,6 +257,12 @@ def test_06_dashboard_csrf(tmp: Path = TMP_PAR_DEFAUT) -> None:
             with urllib.request.urlopen(requete, timeout=5) as reponse:
                 assert reponse.status == 200, f"POST valide refuse : {reponse.status}"
             assert (dossier / "manual_override.cmd").read_text(encoding="utf-8") == "CUT_WAN"
+            with urllib.request.urlopen("http://127.0.0.1:19955/", timeout=5) as page:
+                html = page.read().decode("utf-8")
+            anglais = html.find("Local Offline Console")
+            francais = html.find("Console locale hors-ligne")
+            assert anglais != -1 and francais != -1, "console sans texte bilingue"
+            assert anglais < francais, "le francais precede l'anglais sur la console"
         finally:
             serveur.shutdown()
             serveur.server_close()
@@ -497,6 +503,26 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert charge["pack"]["version"] == autopilot.version_pack()
     assert "present" in charge["recalibration"]
     assert charge["mode"] == "observation"
+    readme = (RACINE / "README.md").read_text(encoding="utf-8")
+    pos_en = readme.find("## English")
+    pos_fr = readme.find("## Français")
+    assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
+    assert pos_en < pos_fr, "README: le francais precede l'anglais"
+    assert "0.1.3" in readme
+    for relatif in (
+        "docs/GUIDE_OPERATIONNEL.md",
+        "docs/RUNBOOK.md",
+        "docs/EXECUTIVE_SUMMARY.md",
+        "GOVERNANCE.md",
+        "CONTRIBUTING.md",
+        "SECURITY.md",
+        "MAINTAINERS.md",
+    ):
+        texte = (RACINE / relatif).read_text(encoding="utf-8")
+        debut_en = texte.find("## English")
+        debut_fr = texte.find("## Français")
+        assert debut_en != -1 and debut_fr != -1, f"{relatif} sans sections English/Francais"
+        assert debut_en < debut_fr, f"{relatif}: le francais precede l'anglais"
 
 
 @scenario(16, "Fuzzing IPC : les mutations d'enveloppe sont rejetees sauf la signature originale")

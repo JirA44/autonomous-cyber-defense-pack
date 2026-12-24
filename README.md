@@ -1,9 +1,181 @@
 # autonomous-cyber-defense-pack
 
-> **Comprimer le temps de defense en millisecondes. Dilater le temps d'attaque en heures.**
-> *Compress defense response to milliseconds. Dilate attacker time into hours.*
+Public repository: [`https://github.com/JirA44/autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack)
 
-Version **0.1.2** — orchestration locale, mode observation par défaut.
+## English
+
+> **Compress defense response to milliseconds. Dilate attacker time into hours.**
+
+Version **0.1.3** — local orchestration, observation mode by default.
+
+This pack assembles four public JirA44 components without merging them into a monolith:
+
+1. [`isp-ai-swarm-defense`](https://github.com/JirA44/isp-ai-swarm-defense) — behavioral detection C1/C2, family D, and P4 rehabilitation simulation;
+2. [`win-edge-soar`](https://github.com/JirA44/win-edge-soar) — Windows actuation, JA4 TLS/QUIC, canary, service shedding, local console, and cognitive tarpit;
+3. [`win11-sec-audit`](https://github.com/JirA44/win11-sec-audit) — Windows 11 posture audit and optional remediation;
+4. [`swarm-redteam-fuzzer`](https://github.com/JirA44/swarm-redteam-fuzzer) — adversarial fuzzing of the detector.
+
+The pack orchestrates the components, centralizes configuration, keeps state and the forensic chain, applies reduced CPU priority to children, and watches local daemons. It does not reimplement their algorithms.
+
+### Start in three commands
+
+Prerequisite: Python 3.11 or newer. `python_soar` modules require no mandatory external dependency. `requirements.txt` requires `numpy>=2.4.6`, compatible with Python 3.11. numpy 2.5 and later require Python 3.12. Dependabot therefore ignores `numpy` `>=2.5.0` while CI still tests 3.11, and it does not watch a cargo ecosystem (there is no `Cargo.toml`).
+
+```powershell
+cd D:\Code\autonomous-cyber-defense-pack
+python autopilot.py --check-only
+python autopilot.py --once
+python autopilot.py
+```
+
+- `--check-only` prints only the JSON plan; no repository, process, or secret is created. The plan includes the public pack URL and whether `tools/recalibrate.py` is present in the core repository.
+- `--once` starts the local daemons that are present in observation mode, then stops them cleanly.
+- with no option, `autopilot.py` stays in observation (`dry_run: true`).
+
+#### Isolated interpreter: why an explicit launcher
+
+The Windows interpreter on the reference machine is built in isolated mode (`python311._pth`): `PYTHONPATH` and the current directory are ignored, so `python -m python_soar.honeypot` fails with `ModuleNotFoundError`. The pack ships `pack_launcher.py`, which inserts the target repository root into `sys.path` and then runs the requested module:
+
+```bash
+set SWARM_PACK_REPO=D:\Code\win-edge-soar
+set SWARM_PACK_MODULE=python_soar.honeypot
+python pack_launcher.py
+```
+
+`python pack_selftest.py` checks this contract offline (it prints `PACK_SELFTEST_OK`).
+
+Guided Windows installation:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install_and_run.ps1
+```
+
+Linux, plan only by default:
+
+```bash
+bash install_and_run.sh
+```
+
+### Automated in real time / Human-governed
+
+| Automated in real time | Human-governed |
+|---|---|
+| Signal collection, level calculation, continuous observation, logging, quarantine state, operator feedback, and canary detection in explicit mode | Threshold approval, `--enforce` activation, L4 WAN cut, network restoration, Win11 remediation, scheduled-task or rule creation, final containment decision |
+
+Active mode is never enabled silently. `--enforce` requires an explicit action and must be used only after a documented observation phase on real traffic.
+
+### Command registry
+
+| Command | Effect |
+|---|---|
+| `python autopilot.py --check-only` | Offline JSON plan; nothing is launched |
+| `python autopilot.py --once` | One watchdog cycle; children stop cleanly |
+| `python autopilot.py` | Supervision loop, `dry_run: true` by default |
+| `python autopilot.py --enforce` | Active mode; laboratory and human validation only |
+| `python pack_selftest.py` | Checks the launcher contract (repository import) |
+| `python tests\chaos_test_suite.py` | 21 contractual adversarial scenarios, no real system action |
+| `python tests\stress_and_visual_report.py` | 10,000 in-memory sessions and a measured PNG |
+| `python -m ruff check .` | Pack lint (`ruff.toml` included) |
+
+The pack dashboard listens on `http://127.0.0.1:9955`. The edge honeypot and the Rust actuator stay on `127.0.0.1`, on ports driven by `system.soar_honeypot_port` (8898 by default, because 8899 is occupied by another local service on the host) and `system.soar_actuator_port` (9944). A busy port is reported by the supervisor (`echec_demarrage_rapide`) and no third-party process is stopped.
+
+Public operator text is English first, then French underneath. Machine tokens such as `echec_demarrage_rapide` stay unchanged.
+
+### Before / After
+
+The pack has not been qualified on a production network. The values below separate reference measurements from the external repositories from measurements produced by the pack stress script.
+
+| Criterion | Before | After | Measurable source |
+|---|---|---|---|
+| Component control | Four repositories launched separately | Configuration, entry points, and watchdog centralized; no performance gain claimed | `autopilot.py`, `config.yaml` |
+| Engine T3 false positives | Core repository reference, outside the pack | `0.004325%` on `1/23,119` human sessions in a synthetic test | `isp-ai-swarm-defense/results/results.json` |
+| Engine T3 detection | Core repository reference, outside the pack | `81.667637%` on `35,064/42,935` attacker sessions in a synthetic test | `isp-ai-swarm-defense/results/results.json` |
+| Reordering robustness | `98.208687%` T3 for `AI_HARDENED_SWARM`, identity mutation | `4.836543%` T3 for the same class, `shuffle_order` mutation | `swarm-redteam-fuzzer/results/redteam_results.json` |
+| Pack local IPC cost | Memory record only, p50 `0.0008 ms` | HMAC signature and verification, p50 `0.0450 ms`, p99 `0.1349 ms` | `docs/before_after.png`, run of 16/12/2026 |
+| Pack end-to-end latency | To be measured (`source: docs/RUNBOOK.md`, Qualification section) | To be measured on real traffic (`source: docs/RUNBOOK.md`, Qualification section) | Not measured |
+
+The three rows from the external repositories describe **simulated traffic**, not production performance. They validate neither the full pack nor its thresholds on a real infrastructure.
+
+![Measured latency before/after](docs/before_after.png)
+
+### Safe configuration
+
+`config.yaml` applies these invariants:
+
+- `system.dry_run: true`;
+- `repositories.enabled: false`: no automatic clone or pull;
+- `allowed_public_ports: [80, 443, 8080]`;
+- protected critical services: `EventLog`, `BFE`, `mpssvc`, `RemoteRegistry`, `W32Time`;
+- dashboard limited to `127.0.0.1:9955`;
+- `siem_telemetry.enabled: false`;
+- HMAC IPC secret outside the repository, under `D:\Temp\mammouth\autodefs\pack` on Windows.
+
+`config.yaml` also drives `system.soar_honeypot_port` (8898) and `system.soar_actuator_port` (9944): both edge services stay on loopback and touch no public port.
+
+`D:/Code/...` paths are local defaults. Each component GitHub URL is used for clone only when `repositories.enabled` is turned on or the install script receives an explicit clone option.
+
+GitHub CI clones the four public components into `companions/` (pinned SHAs) and exports `SWARM_PACK_CORE_PATH`, `SWARM_PACK_EDGE_PATH`, `SWARM_PACK_AUDIT_PATH`, and `SWARM_PACK_FUZZER_PATH` to `$GITHUB_ENV`. `SWARM_PACK_STATE_DIR` and `SWARM_TEST_TMP` point to `$RUNNER_TEMP`. The matrix remains Windows and Linux, Python 3.11 and 3.12. These variables do not change the defaults `dry_run: true` and `repositories.enabled: false`.
+
+### Pack files
+
+| File | Role |
+|---|---|
+| `autopilot.py` | Master supervisor: plan, watchdog, recalibration, journal |
+| `pack_launcher.py` | Explicit component entry point (forced sys.path) |
+| `pack_selftest.py` | Launcher self-test, runnable offline |
+| `config.yaml` | Security invariants and component parameters |
+| `install_and_run.ps1` / `install_and_run.sh` | Guided Windows / Linux installation |
+| `ruff.toml` | Lint rules shared by CI and contributors |
+| `tests/chaos_test_suite.py` | 21 adversarial scenarios (including NAT, canary, escalation, IPC fuzzing) |
+| `tests/stress_and_visual_report.py` | Latency measurement and before/after PNG |
+| `docs/` | Operational guide, runbook, executive summary, measured image |
+
+### Local modules
+
+| Module | Role |
+|---|---|
+| `python_soar/state_sync.py` | shared state, atomic write, locks |
+| `python_soar/forensic_chain.py` | SHA-256 chain, compressed archive rotation |
+| `python_soar/ipc_auth.py` | HMAC authentication of IPC messages |
+| `python_soar/service_shedder.py` | service shedding under constraint |
+| `python_soar/feedback_reporter.py` | operator remarks, local exceptions |
+| `python_soar/trust_and_av_bridge.py` | trust bridge to EDR / antivirus |
+| `python_soar/endurance_guard.py` | capped LRU, progressive quarantine, Kernel DROP |
+| `python_soar/cognitive_tarpit.py` | T3 cognitive tarpit, unbeatable Pong, infinite maze |
+| `python_soar/local_web_dashboard.py` | local console with mandatory CSRF token |
+| `python_soar/emergency_console.py` | emergency commands |
+| `python_soar/tui_dashboard.py` | terminal view |
+
+### Honest limits
+
+- **Shadow Mode by default.** `0.1.3` does not claim to be a production-qualified version.
+- Engine thresholds are calibrated on synthetic traffic. Shadow calibration on the operator's traffic is mandatory before any activation.
+- `isp-ai-swarm-defense/tools/recalibrate.py` is absent from the inspected clone. If the calibrator stays absent, the supervisor logs a clean degradation and launches no substitute recalibrator.
+- The pack performs no automatic update, no automatic download by default, no dependency installation, and no administrator elevation.
+- The pack does not contain or restore the network without explicit validation. The local console records a request; the actuator remains responsible for execution.
+- `win11-sec-audit` is Windows-specific. `swarm-redteam-fuzzer` is a heavy one-shot command and is not relaunched by the watchdog.
+- Linux hardening (`systemd` and `nftables`) is only planned by default. Installation requires `--apply` and root privileges; no automatic elevation is attempted.
+- The dashboard is local. Logs and state contain operational data and must not be published without anonymization.
+- End-to-end cost, real-traffic false-positive rate, and load behavior remain **to be measured**.
+
+### Documentation
+
+- [Operational guide](docs/GUIDE_OPERATIONNEL.md) — installation, L0 to L4 crisis, recovery. English, then French.
+- [Operational runbook](docs/RUNBOOK.md) — qualification, incident playbook, validation. English, then French.
+- [Executive summary](docs/EXECUTIVE_SUMMARY.md) — one-page view for a security lead. English, then French.
+- [Governance](GOVERNANCE.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [contributing](CONTRIBUTING.md). English, then French.
+
+### License
+
+MIT — see [`LICENSE`](LICENSE). The four external repositories keep their own license and governance.
+
+---
+
+## Français
+
+> **Comprimer le temps de defense en millisecondes. Dilater le temps d'attaque en heures.**
+
+Version **0.1.3** — orchestration locale, mode observation par défaut.
 
 Dépôt public : [`https://github.com/JirA44/autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack)
 
@@ -16,7 +188,7 @@ Ce pack assemble quatre briques publiques de JirA44 sans les fusionner en un mon
 
 Le pack orchestre les briques, centralise la configuration, conserve l'état et la chaîne forensique, applique une priorité CPU réduite aux enfants et surveille les daemons locaux. Il ne réimplémente pas leurs algorithmes.
 
-## Démarrage en trois commandes
+### Démarrage en trois commandes
 
 Prérequis : Python 3.11 ou plus récent. Les modules `python_soar` n'exigent aucune dépendance externe obligatoire. `requirements.txt` exige `numpy>=2.4.6`, compatible Python 3.11. numpy 2.5 et plus exige Python 3.12. Dependabot ignore donc `numpy` `>=2.5.0` tant que la CI teste 3.11, et ne surveille pas d'écosystème cargo (aucun `Cargo.toml`).
 
@@ -31,12 +203,9 @@ python autopilot.py
 - `--once` démarre les daemons locaux présents en mode observation, puis les arrête proprement.
 - sans option, `autopilot.py` reste en observation (`dry_run: true`).
 
-### Interpréteur isolé : pourquoi un lanceur explicite
+#### Interpréteur isolé : pourquoi un lanceur explicite
 
-L'interpréteur Windows de la machine est compilé en mode isolé (`python311._pth`) : `PYTHONPATH`
-et le répertoire courant y sont ignorés, donc `python -m python_soar.honeypot` échoue avec
-`ModuleNotFoundError`. Le pack embarque `pack_launcher.py`, qui insère explicitement la racine
-du dépôt cible dans `sys.path` puis exécute le module demandé :
+L'interpréteur Windows de la machine est compilé en mode isolé (`python311._pth`) : `PYTHONPATH` et le répertoire courant y sont ignorés, donc `python -m python_soar.honeypot` échoue avec `ModuleNotFoundError`. Le pack embarque `pack_launcher.py`, qui insère explicitement la racine du dépôt cible dans `sys.path` puis exécute le module demandé :
 
 ```bash
 set SWARM_PACK_REPO=D:\Code\win-edge-soar
@@ -58,7 +227,7 @@ Linux, plan uniquement par défaut :
 bash install_and_run.sh
 ```
 
-## Autogéré en temps réel / Cogéré par l'humain
+### Autogéré en temps réel / Cogéré par l'humain
 
 | Autogéré en temps réel | Cogéré par l'humain |
 |---|---|
@@ -66,7 +235,7 @@ bash install_and_run.sh
 
 Le mode actif n'est jamais activé silencieusement. `--enforce` demande une action explicite et ne doit être utilisé qu'après une phase d'observation documentée sur le trafic réel.
 
-## Registre d'exécution
+### Registre d'exécution
 
 | Commande | Effet |
 |---|---|
@@ -79,13 +248,11 @@ Le mode actif n'est jamais activé silencieusement. `--enforce` demande une acti
 | `python tests\stress_and_visual_report.py` | 10 000 sessions en mémoire et PNG mesuré |
 | `python -m ruff check .` | Lint du pack (`ruff.toml` inclus) |
 
-Le dashboard du pack écoute sur `http://127.0.0.1:9955`. Le honeypot edge et l'actuateur Rust
-restent sur `127.0.0.1`, ports pilotés par `system.soar_honeypot_port` (8898 par défaut, car
-8899 est occupé par un autre service local sur la machine hôte) et `system.soar_actuator_port`
-(9944). Un port déjà occupé est signalé par le superviseur (`echec_demarrage_rapide`) sans
-qu'aucun processus tiers ne soit arrêté.
+Le dashboard du pack écoute sur `http://127.0.0.1:9955`. Le honeypot edge et l'actuateur Rust restent sur `127.0.0.1`, ports pilotés par `system.soar_honeypot_port` (8898 par défaut, car 8899 est occupé par un autre service local sur la machine hôte) et `system.soar_actuator_port` (9944). Un port déjà occupé est signalé par le superviseur (`echec_demarrage_rapide`) sans qu'aucun processus tiers ne soit arrêté.
 
-## Avant / Après
+Le texte opérateur public est en anglais d'abord, puis en français en dessous. Les jetons machine tels que `echec_demarrage_rapide` restent inchangés.
+
+### Avant / Après
 
 Le pack n'a pas été qualifié sur un réseau de production. Les valeurs ci-dessous distinguent les mesures de référence des dépôts externes des mesures réalisées par le script de stress du pack.
 
@@ -98,11 +265,11 @@ Le pack n'a pas été qualifié sur un réseau de production. Les valeurs ci-des
 | Coût local IPC du pack | Enregistrement mémoire seul, p50 `0,0008 ms` | Signature et vérification HMAC, p50 `0,0450 ms`, p99 `0,1349 ms` | `docs/before_after.png`, exécution du 16/12/2026 |
 | Latence de bout en bout du pack | À mesurer (`source: docs/RUNBOOK.md`, section Qualification) | À mesurer sur trafic réel (`source: docs/RUNBOOK.md`, section Qualification) | Non mesuré |
 
-Les trois lignes issues des dépôts externes décrivent des **trafic simulé**, pas une performance de production. Elles ne-valident ni le pack complet ni ses seuils sur une infrastructure réelle.
+Les trois lignes issues des dépôts externes décrivent du **trafic simulé**, pas une performance de production. Elles ne valident ni le pack complet ni ses seuils sur une infrastructure réelle.
 
 ![Latence mesurée avant/après](docs/before_after.png)
 
-## Configuration sûre
+### Configuration sûre
 
 `config.yaml` applique les invariants suivants :
 
@@ -114,14 +281,13 @@ Les trois lignes issues des dépôts externes décrivent des **trafic simulé**,
 - `siem_telemetry.enabled: false` ;
 - secret HMAC IPC hors du dépôt, sous `D:\Temp\mammouth\autodefs\pack` sur Windows.
 
-`config.yaml` pilote aussi `system.soar_honeypot_port` (8898) et `system.soar_actuator_port`
-(9944) : les deux services edge restent sur la boucle locale et ne touchent à aucun port public.
+`config.yaml` pilote aussi `system.soar_honeypot_port` (8898) et `system.soar_actuator_port` (9944) : les deux services edge restent sur la boucle locale et ne touchent à aucun port public.
 
 Les chemins `D:/Code/...` sont des défauts locaux. L'URL GitHub de chaque brique sert au clone uniquement lorsque `repositories.enabled` est activé ou que le script d'installation reçoit une option de clone explicite.
 
 La CI GitHub clone les quatre briques publiques dans `companions/` (SHA épinglés) puis exporte `SWARM_PACK_CORE_PATH`, `SWARM_PACK_EDGE_PATH`, `SWARM_PACK_AUDIT_PATH` et `SWARM_PACK_FUZZER_PATH` vers `$GITHUB_ENV`. `SWARM_PACK_STATE_DIR` et `SWARM_TEST_TMP` pointent vers `$RUNNER_TEMP`. La matrice reste Windows et Linux, Python 3.11 et 3.12. Ces variables ne changent pas les défauts `dry_run: true` et `repositories.enabled: false`.
 
-## Fichiers du pack
+### Fichiers du pack
 
 | Fichier | Rôle |
 |---|---|
@@ -133,9 +299,9 @@ La CI GitHub clone les quatre briques publiques dans `companions/` (SHA épingl�
 | `ruff.toml` | Règles de lint partagées par la CI et les contributeurs |
 | `tests/chaos_test_suite.py` | 21 scénarios adverses (dont NAT, canary, escalade, fuzzing IPC) |
 | `tests/stress_and_visual_report.py` | Mesure de latence et PNG avant/après |
-| `docs/` | Guide FR, runbook EN, synthèse RSSI, image mesurée |
+| `docs/` | Guide opérationnel, runbook, synthèse RSSI, image mesurée |
 
-## Modules locaux
+### Modules locaux
 
 | Module | Rôle |
 |---|---|
@@ -151,25 +317,25 @@ La CI GitHub clone les quatre briques publiques dans `companions/` (SHA épingl�
 | `python_soar/emergency_console.py` | commandes d'urgence |
 | `python_soar/tui_dashboard.py` | vue terminal |
 
-## Limites honnêtes
+### Limites honnêtes
 
-- **Shadow Mode par défaut.** `0.1.2` ne prétend pas être une version qualifiée pour la production.
+- **Shadow Mode par défaut.** `0.1.3` ne prétend pas être une version qualifiée pour la production.
 - Les seuils du moteur sont calibrés sur trafic synthétique. Une calibration shadow sur le trafic de l'exploitant est obligatoire avant toute activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` est absent du clone consulté. Si le calibrateur reste absent, le superviseur journalise une dégradation propre et ne lance aucun recalibrateur.
 - Le pack n'effectue ni mise à jour automatique, ni téléchargement automatique par défaut, ni installation de dépendances, ni élévation administrateur.
 - Le pack ne confine pas et ne restaure pas le réseau sans une validation explicite. La console locale enregistre une demande ; l'actuateur reste responsable de l'exécution.
-- `win11-sec-audit` est spécifique à Windows. `swarm-redteam-fuzzer` est une commande one-shot lourde et n'est pas relance par le watchdog.
+- `win11-sec-audit` est spécifique à Windows. `swarm-redteam-fuzzer` est une commande one-shot lourde et n'est pas relancée par le watchdog.
 - Le hardening Linux (`systemd` et `nftables`) est seulement planifié par défaut. Son installation exige `--apply` et les privilèges root ; aucune élévation automatique n'est tentée.
 - Le dashboard est local. Les journaux et l'état contiennent des données opérationnelles et ne doivent pas être publiés sans anonymisation.
 - Le coût de bout en bout, le taux de faux positifs sur trafic réel et la tenue en charge restent **à mesurer**.
 
-## Documentation
+### Documentation
 
-- [Guide opérationnel FR](docs/GUIDE_OPERATIONNEL.md) — installation, crise L0 à L4, reprise.
-- [Operational runbook EN](docs/RUNBOOK.md) — qualification, incident playbook, validation.
-- [Executive summary](docs/EXECUTIVE_SUMMARY.md) — vue RSSI en une page.
-- [Gouvernance](GOVERNANCE.md), [mainteneurs](MAINTAINERS.md), [sécurité](SECURITY.md), [contribution](CONTRIBUTING.md).
+- [Guide opérationnel](docs/GUIDE_OPERATIONNEL.md) — installation, crise L0 à L4, reprise. Anglais, puis français.
+- [Runbook opérationnel](docs/RUNBOOK.md) — qualification, playbook d'incident, validation. Anglais, puis français.
+- [Synthèse exécutive](docs/EXECUTIVE_SUMMARY.md) — vue RSSI en une page. Anglais, puis français.
+- [Gouvernance](GOVERNANCE.md), [mainteneurs](MAINTAINERS.md), [sécurité](SECURITY.md), [contribution](CONTRIBUTING.md). Anglais, puis français.
 
-## Licence
+### Licence
 
 MIT — voir [`LICENSE`](LICENSE). Les quatre dépôts externes restent sous leur propre licence et leur propre gouvernance.

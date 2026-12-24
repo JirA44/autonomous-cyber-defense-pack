@@ -19,8 +19,12 @@ $AutopilotPath = Join-Path $PSScriptRoot 'autopilot.py'
 $TaskName = 'AutonomousCyberDefensePack'
 
 function Write-Stage {
-    param([Parameter(Mandatory = $true)][string]$Message)
-    Write-Host "[INSTALL] $Message"
+    param(
+        [Parameter(Mandatory = $true)][string]$English,
+        [Parameter(Mandatory = $true)][string]$French
+    )
+    Write-Host "[INSTALL] $English"
+    Write-Host "[INSTALL] $French"
 }
 
 function Get-DeploymentPlan {
@@ -52,7 +56,7 @@ function Invoke-RepositoryClone {
             continue
         }
         if (Test-Path -LiteralPath $path) {
-            Write-Stage "Depot $name deja present : aucune mise a jour automatique."
+            Write-Stage "Repository $name already present: no automatic update." "Depot $name deja present : aucune mise a jour automatique."
             continue
         }
         if ([string]::IsNullOrWhiteSpace($url)) {
@@ -62,7 +66,7 @@ function Invoke-RepositoryClone {
         if (-not (Test-Path -LiteralPath $parent)) {
             New-Item -ItemType Directory -Path $parent -Force | Out-Null
         }
-        Write-Stage "Clone $name depuis $url"
+        Write-Stage "Clone $name from $url" "Clone $name depuis $url"
         & git clone --depth 1 $url $path
         if ($LASTEXITCODE -ne 0) {
             throw "Clone du depot $name echoue (code $LASTEXITCODE)."
@@ -77,7 +81,7 @@ function Invoke-PostureAudit {
         Write-Warning "win11-sec-audit absent : audit non lance."
         return
     }
-    Write-Stage "Audit win11-sec-audit en mode observation seule."
+    Write-Stage "win11-sec-audit audit in observation-only mode." "Audit win11-sec-audit en mode observation seule."
     & $PythonExe ([string]$audit.path) --json
     if ($LASTEXITCODE -ne 0) {
         throw "Audit win11-sec-audit echoue (code $LASTEXITCODE)."
@@ -124,12 +128,12 @@ try {
         throw "Executable Python introuvable : $PythonExe"
     }
 
-    Write-Stage "Generation du plan JSON hors-ligne."
+    Write-Stage "Generating the offline JSON plan." "Generation du plan JSON hors-ligne."
     $plan = Get-DeploymentPlan
     Write-Output ($plan | ConvertTo-Json -Depth 12)
 
     if ($CheckOnly) {
-        Write-Stage "Mode plan : aucun clone, aucun audit, aucune remediation, aucun autopilot."
+        Write-Stage "Plan mode: no clone, no audit, no remediation, no autopilot." "Mode plan : aucun clone, aucun audit, aucune remediation, aucun autopilot."
         exit 0
     }
 
@@ -137,7 +141,7 @@ try {
         Invoke-RepositoryClone -Plan $plan
     }
     else {
-        Write-Stage "Aucun clone : repositories.enabled=false et -Clone absent."
+        Write-Stage "No clone: repositories.enabled=false and -Clone absent." "Aucun clone : repositories.enabled=false et -Clone absent."
     }
 
     Invoke-PostureAudit -Plan $plan
@@ -146,23 +150,23 @@ try {
         Invoke-ExplicitRemediation -Plan $plan
     }
     else {
-        Write-Stage "Remediation non appliquee : -ApplyRemediation absent."
+        Write-Stage "Remediation not applied: -ApplyRemediation absent." "Remediation non appliquee : -ApplyRemediation absent."
     }
 
     if ($InstallScheduledTask) {
         Install-PackScheduledTask -SelectedConfig $ConfigPath
     }
     else {
-        Write-Stage "Aucune tache planifiee installee : -InstallScheduledTask absent."
+        Write-Stage "No scheduled task installed: -InstallScheduledTask absent." "Aucune tache planifiee installee : -InstallScheduledTask absent."
     }
 
     if ($Enforce) {
         Write-Warning "Mode actif demande : a reserver a un laboratoire et a une validation humaine prealable."
-        Write-Stage "Demarrage de autopilot.py avec --enforce."
+        Write-Stage "Starting autopilot.py with --enforce." "Demarrage de autopilot.py avec --enforce."
         & $PythonExe $AutopilotPath --config $ConfigPath --enforce
     }
     else {
-        Write-Stage "Demarrage de autopilot.py en mode observation (dry_run)."
+        Write-Stage "Starting autopilot.py in observation mode (dry_run)." "Demarrage de autopilot.py en mode observation (dry_run)."
         & $PythonExe $AutopilotPath --config $ConfigPath
     }
     $exitCode = $LASTEXITCODE

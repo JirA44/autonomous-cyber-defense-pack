@@ -40,15 +40,20 @@ def afficher_dashboard() -> None:
     mode = "OBSERVATION (dry_run)" if etat.get("dry_run", True) else "PROTECTION ACTIVE"
     print()
     print("=" * 66)
+    print("  SWARM DEFENSE - LOCAL DASHBOARD")
     print("  SWARM DEFENSE - TABLEAU DE BORD LOCAL")
     print("=" * 66)
+    print(f"  Containment level     : L{niveau}")
     print(f"  Palier de confinement : L{niveau}")
     print(f"  Mode                  : {mode}")
     print(f"  CPU                   : {_barre(cpu)}")
     print(f"  RAM                   : {_barre(ram)}")
+    print(f"  Blocked swarms (T3)   : {etat.get('t3_blocked', 0)}")
     print(f"  Essaims bloques (T3)  : {etat.get('t3_blocked', 0)}")
+    print(f"  Spared NAT            : {etat.get('nat_spared', 0)}")
     print(f"  NAT epargnes          : {etat.get('nat_spared', 0)}")
     print("-" * 66)
+    print("  Recent journal")
     print("  Journal recent")
     for evenement in (etat.get("events") or [])[-10:]:
         horodatage = time.strftime("%H:%M:%S", time.localtime(evenement.get("ts", time.time())))
@@ -63,6 +68,7 @@ def boucle_dashboard(intervalle_s: float = 2.0) -> int:
             afficher_dashboard()
             time.sleep(max(0.5, float(intervalle_s)))
     except KeyboardInterrupt:
+        print("[TUI] Stopped.")
         print("[TUI] Arret.")
     return 0
 
