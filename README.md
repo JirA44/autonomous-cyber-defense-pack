@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 > **Compress defense response to milliseconds. Dilate attacker time into hours.**
 
-Version **0.1.4** — local orchestration, observation mode by default.
+Version **0.1.5** — local orchestration, observation mode by default.
 
 This pack assembles four public JirA44 components without merging them into a monolith:
 
@@ -50,7 +50,7 @@ python autopilot.py --once
 python autopilot.py
 ```
 
-- `--check-only` prints only the JSON plan; no repository, process, or secret is created. The plan includes the public pack URL and whether `tools/recalibrate.py` is present in the core repository.
+- `--check-only` prints only the JSON plan; no repository, process, or secret is created. The plan opens with what the pack is for, how it works, and the measured results, then the public pack URL and whether `tools/recalibrate.py` is present in the core repository.
 - `--once` starts the local daemons that are present in observation mode, then stops them cleanly.
 - with no option, `autopilot.py` stays in observation (`dry_run: true`).
 
@@ -90,7 +90,7 @@ Active mode is never enabled silently. `--enforce` requires an explicit action a
 
 | Command | Effect |
 |---|---|
-| `python autopilot.py --check-only` | Offline JSON plan; nothing is launched |
+| `python autopilot.py --check-only` | Offline JSON plan; opens with purpose, operation, and measured results |
 | `python autopilot.py --once` | One watchdog cycle; children stop cleanly |
 | `python autopilot.py` | Supervision loop, `dry_run: true` by default |
 | `python autopilot.py --enforce` | Active mode; laboratory and human validation only |
@@ -170,7 +170,7 @@ GitHub CI clones the four public components into `companions/` (pinned SHAs) and
 
 ### Honest limits
 
-- **Shadow Mode by default.** `0.1.4` does not claim to be a production-qualified version.
+- **Shadow Mode by default.** `0.1.5` does not claim to be a production-qualified version.
 - Engine thresholds are calibrated on synthetic traffic. Shadow calibration on the operator's traffic is mandatory before any activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` is absent from the inspected clone. If the calibrator stays absent, the supervisor logs a clean degradation and launches no substitute recalibrator.
 - The pack performs no automatic update, no automatic download by default, no dependency installation, and no administrator elevation.
@@ -219,7 +219,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 > **Comprimer le temps de defense en millisecondes. Dilater le temps d'attaque en heures.**
 
-Version **0.1.4** — orchestration locale, mode observation par défaut.
+Version **0.1.5** — orchestration locale, mode observation par défaut.
 
 Dépôt public : [`https://github.com/JirA44/autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack)
 
@@ -243,7 +243,7 @@ python autopilot.py --once
 python autopilot.py
 ```
 
-- `--check-only` affiche uniquement le plan JSON ; aucun dépôt, processus ou secret n'est créé. Le plan contient l'URL publique du pack et indique si `tools/recalibrate.py` est présent dans le dépôt core.
+- `--check-only` affiche uniquement le plan JSON ; aucun dépôt, processus ou secret n'est créé. Le plan s'ouvre sur l'utilité, le fonctionnement et les résultats mesurés, puis l'URL publique du pack et indique si `tools/recalibrate.py` est présent dans le dépôt core.
 - `--once` démarre les daemons locaux présents en mode observation, puis les arrête proprement.
 - sans option, `autopilot.py` reste en observation (`dry_run: true`).
 
@@ -283,7 +283,7 @@ Le mode actif n'est jamais activé silencieusement. `--enforce` demande une acti
 
 | Commande | Effet |
 |---|---|
-| `python autopilot.py --check-only` | Plan JSON hors-ligne ; aucun lancement |
+| `python autopilot.py --check-only` | Plan JSON hors-ligne ; s'ouvre sur l'utilité, le fonctionnement et les résultats mesurés |
 | `python autopilot.py --once` | Un cycle de watchdog ; arrêt propre des enfants |
 | `python autopilot.py` | Boucle de supervision, `dry_run: true` par défaut |
 | `python autopilot.py --enforce` | Mode actif ; laboratoire et validation humaine uniquement |
@@ -363,7 +363,7 @@ La CI GitHub clone les quatre briques publiques dans `companions/` (SHA épingl�
 
 ### Limites honnêtes
 
-- **Shadow Mode par défaut.** `0.1.4` ne prétend pas être une version qualifiée pour la production.
+- **Shadow Mode par défaut.** `0.1.5` ne prétend pas être une version qualifiée pour la production.
 - Les seuils du moteur sont calibrés sur trafic synthétique. Une calibration shadow sur le trafic de l'exploitant est obligatoire avant toute activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` est absent du clone consulté. Si le calibrateur reste absent, le superviseur journalise une dégradation propre et ne lance aucun recalibrateur.
 - Le pack n'effectue ni mise à jour automatique, ni téléchargement automatique par défaut, ni installation de dépendances, ni élévation administrateur.

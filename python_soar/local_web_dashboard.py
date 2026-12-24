@@ -70,6 +70,20 @@ HTML_PAGE = """<!DOCTYPE html>
 <body>
   <h1>Autonomous Cyber Defense - Local Offline Console</h1>
   <p>Console locale hors-ligne</p>
+  <div class="card">
+    <h2>What it is for</h2>
+    <p>Local supervisor for four existing cyberdefense tools. One place to see the plan, start observation, keep a forensic journal, and keep containment behind a human decision. It is not a production shield.</p>
+    <h2>How it works</h2>
+    <p>This console stays on 127.0.0.1. Observation is the default. Actions below are recorded; the agent executes them. --enforce, remediation, and any WAN cut require an explicit human action.</p>
+    <h2>Results</h2>
+    <p>Measured: chaos 21/21; pack IPC HMAC p50 0.0450 ms, p99 0.1349 ms; core T3 synthetic false positives 0.004325% (1/23119), detection 81.667637% (35064/42935). End-to-end real-traffic latency: not measured. Production: not qualified.</p>
+    <h2>À quoi ça sert</h2>
+    <p>Superviseur local de quatre outils de cyberdéfense déjà existants. Un seul endroit pour voir le plan, démarrer l'observation, garder un journal forensique, et laisser le confinement derrière une décision humaine. Ce n'est pas un bouclier de production.</p>
+    <h2>Comment ça marche</h2>
+    <p>Cette console reste sur 127.0.0.1. L'observation est le défaut. Les actions ci-dessous sont enregistrées ; l'agent les exécute. --enforce, la remédiation et toute coupure WAN exigent une action humaine explicite.</p>
+    <h2>Résultats</h2>
+    <p>Mesuré : chaos 21/21 ; IPC HMAC du pack p50 0,0450 ms, p99 0,1349 ms ; T3 core synthétique faux positifs 0,004325 % (1/23 119), détection 81,667637 % (35 064/42 935). Latence trafic réel : non mesurée. Production : non qualifié.</p>
+  </div>
   <p class="warn">Observation mode by default. The actions below are recorded and executed by the agent, never directly by the page.</p>
   <p class="warn">Mode observation par defaut. Les actions ci-dessous sont enregistrees et executees par l'agent, jamais directement par la page.</p>
 

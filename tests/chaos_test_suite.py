@@ -508,7 +508,7 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     pos_fr = readme.find("## Français")
     assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
     assert pos_en < pos_fr, "README: le francais precede l'anglais"
-    assert "0.1.4" in readme
+    assert "0.1.5" in readme
     sert = readme.find("### What it is for")
     marche = readme.find("### How it works")
     resultats = readme.find("### Results")
@@ -517,6 +517,14 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     marche_fr = readme.find("### Comment ça marche")
     resultats_fr = readme.find("### Résultats")
     assert pos_fr < sert_fr < marche_fr < resultats_fr, "presentation francaise incomplete ou mal placee"
+    presentation = charge.get("presentation") or {}
+    assert presentation.get("language_order") == ["en", "fr"]
+    assert "not a production shield" in presentation["en"]["what_it_is_for"]
+    assert "dry_run: true" in presentation["en"]["how_it_works"]
+    assert presentation["en"]["results"]["end_to_end_real_traffic_latency"] == "not measured"
+    assert presentation["en"]["results"]["production_qualification"] == "not qualified"
+    assert presentation["en"]["results"]["contract_tests"].startswith("21/21")
+    assert next(iter(charge.keys())) == "presentation"
     for relatif in (
         "docs/GUIDE_OPERATIONNEL.md",
         "docs/RUNBOOK.md",
@@ -531,6 +539,38 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
         debut_fr = texte.find("## Français")
         assert debut_en != -1 and debut_fr != -1, f"{relatif} sans sections English/Francais"
         assert debut_en < debut_fr, f"{relatif}: le francais precede l'anglais"
+    for relatif in (
+        "docs/GUIDE_OPERATIONNEL.md",
+        "docs/RUNBOOK.md",
+        "docs/EXECUTIVE_SUMMARY.md",
+    ):
+        texte = (RACINE / relatif).read_text(encoding="utf-8")
+        debut_en = texte.find("## English")
+        debut_fr = texte.find("## Français")
+        sert = texte.find("### What it is for")
+        marche = texte.find("### How it works")
+        resultats = texte.find("### Results")
+        assert debut_en < sert < marche < resultats < debut_fr, f"{relatif}: presentation EN mal placee"
+        sert_fr = texte.find("### À quoi ça sert")
+        marche_fr = texte.find("### Comment ça marche")
+        resultats_fr = texte.find("### Résultats")
+        assert debut_fr < sert_fr < marche_fr < resultats_fr, f"{relatif}: presentation FR mal placee"
+    dashboard = (RACINE / "python_soar" / "local_web_dashboard.py").read_text(encoding="utf-8")
+    tui = (RACINE / "python_soar" / "tui_dashboard.py").read_text(encoding="utf-8")
+    ordre_en = (
+        dashboard.find("What it is for"),
+        dashboard.find("How it works"),
+        dashboard.find("Results"),
+    )
+    ordre_fr = (
+        dashboard.find("À quoi ça sert"),
+        dashboard.find("Comment ça marche"),
+        dashboard.find("Résultats"),
+    )
+    assert ordre_en[0] < ordre_en[1] < ordre_en[2]
+    assert ordre_fr[0] < ordre_fr[1] < ordre_fr[2]
+    assert "What it is for" in tui and "A quoi ca sert" in tui
+    assert "not measured" in tui and "non mesure" in tui
 
 
 @scenario(16, "Fuzzing IPC : les mutations d'enveloppe sont rejetees sauf la signature originale")

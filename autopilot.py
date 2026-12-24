@@ -35,6 +35,66 @@ def version_pack() -> str:
     return valeur or "0.0.0"
 
 
+def presentation_pack() -> dict[str, Any]:
+    """Reponses d'ouverture : utilite, fonctionnement, resultats mesures."""
+    return {
+        "language_order": ["en", "fr"],
+        "en": {
+            "what_it_is_for": (
+                "Local supervisor for four existing cyberdefense tools. "
+                "It is for an operator who wants one place to see the plan, "
+                "start observation, keep a forensic journal, and keep containment "
+                "behind a human decision. It is not a production shield."
+            ),
+            "how_it_works": (
+                "autopilot.py reads config.yaml, finds the real entry points, "
+                "and by default only prints a plan or watches local daemons in "
+                "observation (dry_run: true). --enforce, remediation, and any WAN "
+                "cut require an explicit human action."
+            ),
+            "results": {
+                "claim": "measured results, not a production claim",
+                "default_mode": "observation, dry_run: true",
+                "contract_tests": "21/21 chaos scenarios pass",
+                "pack_ipc_hmac_p50_ms": 0.0450,
+                "pack_ipc_hmac_p99_ms": 0.1349,
+                "pack_ipc_source": "docs/before_after.png, 16/12/2026",
+                "core_t3_false_positives": "0.004325% (1/23119 human sessions, synthetic traffic)",
+                "core_t3_detection": "81.667637% (35064/42935 attacker sessions, synthetic traffic)",
+                "end_to_end_real_traffic_latency": "not measured",
+                "production_qualification": "not qualified",
+            },
+        },
+        "fr": {
+            "a_quoi_ca_sert": (
+                "Superviseur local de quatre outils de cyberdefense deja existants. "
+                "Il sert a un operateur qui veut un seul endroit pour voir le plan, "
+                "demarrer l'observation, garder un journal forensique, et laisser le "
+                "confinement derriere une decision humaine. Ce n'est pas un bouclier "
+                "de production."
+            ),
+            "comment_ca_marche": (
+                "autopilot.py lit config.yaml, trouve les vrais points d'entree, "
+                "et par defaut affiche seulement un plan ou surveille les daemons "
+                "locaux en observation (dry_run: true). --enforce, la remediation "
+                "et toute coupure WAN exigent une action humaine explicite."
+            ),
+            "resultats": {
+                "claim": "resultats mesures, pas un claim de production",
+                "mode_par_defaut": "observation, dry_run: true",
+                "tests_de_contrat": "21/21 scenarios chaos reussis",
+                "pack_ipc_hmac_p50_ms": 0.0450,
+                "pack_ipc_hmac_p99_ms": 0.1349,
+                "pack_ipc_source": "docs/before_after.png, 16/12/2026",
+                "core_t3_faux_positifs": "0.004325% (1/23119 sessions humaines, trafic synthetique)",
+                "core_t3_detection": "81.667637% (35064/42935 sessions attaquantes, trafic synthetique)",
+                "latence_bout_en_bout_trafic_reel": "non mesuree",
+                "qualification_production": "non qualifie",
+            },
+        },
+    }
+
+
 def repertoire_etat_defaut() -> Path:
     """Repertoire d'etat : variable d'env, sinon D: sous Windows, sinon /tmp."""
     surcharge = os.environ.get("SWARM_PACK_STATE_DIR", "").strip()
@@ -823,7 +883,10 @@ def main(argv: list[str] | None = None) -> int:
     parseur.add_argument(
         "--check-only",
         action="store_true",
-        help="Print the plan without starting anything. Affiche le plan sans rien lancer.",
+        help=(
+            "Print the JSON plan, including the opening presentation. "
+            "Affiche le plan JSON, presentation d'ouverture comprise."
+        ),
     )
     parseur.add_argument(
         "--once",
@@ -859,6 +922,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.check_only:
         section_repositories = config.get("repositories", {}) or {}
         plan = {
+            "presentation": presentation_pack(),
             "pack": {
                 "name": "autonomous-cyber-defense-pack",
                 "version": version_pack(),
