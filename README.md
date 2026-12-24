@@ -3,7 +3,9 @@
 > **Comprimer le temps de defense en millisecondes. Dilater le temps d'attaque en heures.**
 > *Compress defense response to milliseconds. Dilate attacker time into hours.*
 
-Version **0.1.1** — orchestration locale, mode observation par défaut.
+Version **0.1.2** — orchestration locale, mode observation par défaut.
+
+Dépôt public : [`https://github.com/JirA44/autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack)
 
 Ce pack assemble quatre briques publiques de JirA44 sans les fusionner en un monolithe :
 
@@ -25,7 +27,7 @@ python autopilot.py --once
 python autopilot.py
 ```
 
-- `--check-only` affiche uniquement le plan JSON ; aucun dépôt, processus ou secret n'est créé.
+- `--check-only` affiche uniquement le plan JSON ; aucun dépôt, processus ou secret n'est créé. Le plan contient l'URL publique du pack et indique si `tools/recalibrate.py` est présent dans le dépôt core.
 - `--once` démarre les daemons locaux présents en mode observation, puis les arrête proprement.
 - sans option, `autopilot.py` reste en observation (`dry_run: true`).
 
@@ -151,7 +153,7 @@ La CI GitHub clone les quatre briques publiques dans `companions/` (SHA épingl�
 
 ## Limites honnêtes
 
-- **Shadow Mode par défaut.** `0.1.1` ne prétend pas être une version qualifiée pour la production.
+- **Shadow Mode par défaut.** `0.1.2` ne prétend pas être une version qualifiée pour la production.
 - Les seuils du moteur sont calibrés sur trafic synthétique. Une calibration shadow sur le trafic de l'exploitant est obligatoire avant toute activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` est absent du clone consulté. Si le calibrateur reste absent, le superviseur journalise une dégradation propre et ne lance aucun recalibrateur.
 - Le pack n'effectue ni mise à jour automatique, ni téléchargement automatique par défaut, ni installation de dépendances, ni élévation administrateur.

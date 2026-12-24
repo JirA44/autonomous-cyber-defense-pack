@@ -482,6 +482,21 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert "absent" in str(premier.get("note", "")).lower()
     second = superviseur.cycle_recalibration()
     assert second is None, "deuxieme cycle declenche dans la meme fenetre"
+    etat = superviseur.etat_calibrateur()
+    assert etat["present"] is False, "calibrateur fantome detecte"
+    plan = subprocess.run(
+        [sys.executable, str(RACINE / "autopilot.py"), "--check-only"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=str(RACINE),
+    )
+    assert plan.returncode == 0, plan.stderr
+    charge = json.loads(plan.stdout)
+    assert charge["pack"]["url"] == autopilot.PACK_URL
+    assert charge["pack"]["version"] == autopilot.version_pack()
+    assert "present" in charge["recalibration"]
+    assert charge["mode"] == "observation"
 
 
 @scenario(16, "Fuzzing IPC : les mutations d'enveloppe sont rejetees sauf la signature originale")

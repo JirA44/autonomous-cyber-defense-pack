@@ -23,6 +23,16 @@ from typing import Any
 
 BASE_DIR = Path(__file__).resolve().parent
 IS_WINDOWS = platform.system() == "Windows"
+PACK_URL = "https://github.com/JirA44/autonomous-cyber-defense-pack"
+
+
+def version_pack() -> str:
+    """Lit VERSION a la racine du pack ; repli explicite si le fichier manque."""
+    try:
+        valeur = (BASE_DIR / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return "0.0.0"
+    return valeur or "0.0.0"
 
 
 def repertoire_etat_defaut() -> Path:
@@ -723,8 +733,7 @@ class Superviseur:
             if maintenant - self.dernier_recalibrage < heures * 3600.0:
                 return None
             self.dernier_recalibrage = maintenant
-            core = self.chemin_depot("core")
-            calibrateur = core / "tools" / "recalibrate.py"
+            calibrateur = Path(self.etat_calibrateur()["calibrateur"])
             detail: dict[str, Any] = {
                 "timestamp": self.dernier_recalibrage,
                 "calibrateur": str(calibrateur),
@@ -748,6 +757,14 @@ class Superviseur:
                     detail["note"] = f"calibrateur indisponible : {erreur}"
             ecrire_journal("recalibration", **detail)
             return detail
+
+    def etat_calibrateur(self) -> dict[str, Any]:
+        """Presence du calibrateur core, sans l'executer."""
+        calibrateur = self.chemin_depot("core") / "tools" / "recalibrate.py"
+        return {
+            "calibrateur": str(calibrateur),
+            "present": calibrateur.is_file(),
+        }
 
     def arreter(self) -> None:
         for nom, proc in self.processus.items():
@@ -812,6 +829,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.check_only:
         section_repositories = config.get("repositories", {}) or {}
         plan = {
+            "pack": {
+                "name": "autonomous-cyber-defense-pack",
+                "version": version_pack(),
+                "url": PACK_URL,
+            },
             "mode": "observation" if config["system"].get("dry_run", True) else "actif",
             "repositories_enabled": bool(section_repositories.get("enabled", False)),
             "repositories": {
@@ -829,6 +851,7 @@ def main(argv: list[str] | None = None) -> int:
                     config.get("system", {}).get("rolling_recalibration_hours", 24),
                 )
             ),
+            "recalibration": superviseur.etat_calibrateur(),
             "network_protection": config.get("network_protection", {}) or {},
             "secret_ipc_path": str(SECRET_PATH),
             "journal": str(LOG_PATH),

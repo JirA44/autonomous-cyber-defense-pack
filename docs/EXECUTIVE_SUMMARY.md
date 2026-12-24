@@ -1,6 +1,8 @@
 # Executive Summary — Autonomous Cyber Defense Pack
 
-**Version 0.1.1 — Observation / Shadow Mode — 23 December 2026**
+**Version 0.1.2 — Observation / Shadow Mode — 24 December 2026**
+
+Public repository: https://github.com/JirA44/autonomous-cyber-defense-pack
 
 ## Decision requested
 
@@ -45,7 +47,7 @@ Pack-owned evidence gathered on the reference host:
 - 23 December 2026: chaos 21/21 revalidated locally after the CI portability changes of `0.1.1`.
 - GitHub CI for `0.1.0` failed because the runners lacked the core repository and two scenarios assumed Windows paths; `0.1.1` checks out the four public companions at pinned SHAs.
 - 23 December 2026: pytest requirement raised to `>=9.2.0` after green CI on Python 3.11 and 3.12. numpy 2.5.5 was not merged: it requires Python 3.12 and the 3.11 jobs failed. numpy floor then raised to `>=2.4.6` after green CI on Python 3.11 and 3.12. Dependabot ignores numpy `>=2.5.0` and no longer watches cargo.
-- `python autopilot.py --check-only` returns the offline plan, exit code 0, no daemon and no secret created.
+- `python autopilot.py --check-only` returns the offline plan, exit code 0, no daemon and no secret created. From `0.1.2` the plan includes the public pack URL and whether the core calibrator file is present.
 - `python autopilot.py --once` starts the three continuous edge daemons in observation mode and stops them cleanly, with the journal recording each start and stop.
 - The adversarial suite passes 21 of 21 scenarios, including an executable core smoke run.
 - `win11-sec-audit` runs in audit-only mode with exit code 0.

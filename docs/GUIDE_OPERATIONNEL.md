@@ -2,7 +2,7 @@
 
 ## 1. Objet et statut
 
-Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.1`. Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
+Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.2` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
 
 Les quatre briques restent des dépôts indépendants :
 
@@ -29,7 +29,7 @@ cd D:\Code\autonomous-cyber-defense-pack
 python autopilot.py --check-only
 ```
 
-La sortie JSON contient le mode, les quatre dépôts, les points d'entrée, l'intervalle du watchdog, la fenêtre de recalibration et les chemins de l'état. Aucun daemon n'est lancé et le secret IPC n'est pas créé.
+La sortie JSON contient l'identité du pack (`pack.url`, `pack.version`), le mode, les quatre dépôts, les points d'entrée, l'intervalle du watchdog, la fenêtre de recalibration, la présence du calibrateur core et les chemins de l'état. Aucun daemon n'est lancé et le secret IPC n'est pas créé.
 
 ### 3.2 Cycle unique
 

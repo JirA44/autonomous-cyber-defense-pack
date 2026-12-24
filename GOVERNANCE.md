@@ -2,7 +2,7 @@
 
 ## 1. Portée
 
-Ce document governe `autonomous-cyber-defense-pack` version `0.1.1`. Le pack est un orchestrateur local en mode observation. Il ne remplace pas la gouvernance, la licence, la feuille de route ou le processus de sécurité de ses composants externes.
+Ce document governe `autonomous-cyber-defense-pack` version `0.1.2`. Le pack est un orchestrateur local en mode observation. Il ne remplace pas la gouvernance, la licence, la feuille de route ou le processus de sécurité de ses composants externes.
 
 Les quatre briques suivantes restent des dépôts indépendants, sous leur licence et leur gouvernance propres :
 

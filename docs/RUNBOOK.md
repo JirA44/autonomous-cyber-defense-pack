@@ -2,7 +2,7 @@
 
 ## 1. Scope and status
 
-This runbook operates version `0.1.1` of `autonomous-cyber-defense-pack`. The pack is a local orchestrator for four independent public components:
+This runbook operates version `0.1.2` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
 
 - detection and calibration: `isp-ai-swarm-defense` ;
 - Windows edge actuation: `win-edge-soar` ;
@@ -24,7 +24,7 @@ Expected outcomes:
 
 | Command | Expected outcome |
 |---|---|
-| `--check-only` | JSON plan only; no daemon and no IPC secret creation |
+| `--check-only` | JSON plan only; includes pack URL and whether core `tools/recalibrate.py` is present; no daemon and no IPC secret creation |
 | `--once` | one watchdog cycle; present daemons started in observation and stopped cleanly |
 | no option | continuous observation with the configured two-second watchdog interval |
 | `--enforce` | active child mode; explicit operator action only |
