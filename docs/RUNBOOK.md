@@ -10,7 +10,7 @@ This pack is a local supervisor for four existing cyberdefense tools. It is for 
 
 ### How it works
 
-`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default only prints a plan or watches local daemons in observation (`dry_run: true`). No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
+`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
 
 ### Results
 
@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 ## 1. Scope and status
 
-This runbook operates version `0.1.5` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
+This runbook operates version `0.1.6` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
 
 - detection and calibration: `isp-ai-swarm-defense` ;
 - Windows edge actuation: `win-edge-soar` ;
@@ -50,9 +50,9 @@ Expected outcomes:
 
 | Command | Expected outcome |
 |---|---|
-| `--check-only` | JSON plan only; includes pack URL and whether core `tools/recalibrate.py` is present; no daemon and no IPC secret creation |
-| `--once` | one watchdog cycle; present daemons started in observation and stopped cleanly |
-| no option | continuous observation with the configured two-second watchdog interval |
+| `--check-only` | JSON plan only; includes pack URL, whether core `tools/recalibrate.py` is present, and tracking URL `http://127.0.0.1:9955`; no daemon, no console, no browser, no IPC secret |
+| `--once` | one watchdog cycle; present daemons and the pack console started in observation and stopped cleanly |
+| no option | continuous observation with the configured two-second watchdog interval; serves the default tracking page and opens the browser except CI, `--no-browser`, or `dashboard.open_browser: false` |
 | `--enforce` | active child mode; explicit operator action only |
 
 Run the contract tests before a release candidate:
@@ -91,11 +91,13 @@ siem_telemetry:
 dashboard:
   host: "127.0.0.1"
   port: 9955
+  open_browser: true
 ```
 
 Port 8899 is left to the local service that already owns it on the reference host; the pack uses
-8898. Both edge services stay on loopback. If a port is busy, the supervisor journals
-`echec_demarrage_rapide` and never terminates a third-party process.
+8898. Both edge services stay on loopback. The pack console binds only on loopback and refuses a
+non-local host. If a port is busy, the supervisor journals `echec_demarrage_rapide` and never
+terminates a third-party process.
 
 Protected critical services are `EventLog`, `BFE`, `mpssvc`, `RemoteRegistry`, and `W32Time`.
 
@@ -105,6 +107,7 @@ Repository paths are local defaults. A missing path is cloned from its configure
 
 | Service | Repository | Type | Automatic start |
 |---|---|---|---|
+| `pack_dashboard` | pack | default tracking page | yes, observation mode |
 | `core_engine` | core | one-shot benchmark CLI | no |
 | `edge_honeypot` | edge | daemon | yes, observation mode |
 | `edge_soar_bridge` | edge | daemon | yes, observation mode |
@@ -122,7 +125,7 @@ Continuous children receive `BELOW_NORMAL` CPU priority on Windows (`SetPriority
 
 1. Record the alert time, source host, operator and current level.
 2. Run `python autopilot.py --check-only` to confirm the intended configuration.
-3. Inspect the local dashboard at `http://127.0.0.1:9955`.
+3. Inspect the default tracking page at `http://127.0.0.1:9955` (`Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne`).
 4. Review `D:\Temp\mammouth\autodefs\pack\autopilot.jsonl` and `runtime_state.json`.
 5. Correlate the edge decision log and the forensic chain from the edge repository.
 6. Check whether the signal is a known NAT, bulk transfer, trusted updater or local false positive.
@@ -253,7 +256,7 @@ Ce pack est un superviseur local de quatre outils de cyberdéfense déjà exista
 
 ### Comment ça marche
 
-`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut affiche seulement un plan ou surveille les daemons locaux en observation (`dry_run: true`). Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
+`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
 
 ### Résultats
 
@@ -273,7 +276,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 ## 1. Portée et statut
 
-Ce runbook exploite la version `0.1.5` de [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). Le pack est un orchestrateur local de quatre composants publics indépendants :
+Ce runbook exploite la version `0.1.6` de [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). Le pack est un orchestrateur local de quatre composants publics indépendants :
 
 - détection et calibration : `isp-ai-swarm-defense` ;
 - actuation edge Windows : `win-edge-soar` ;
@@ -295,9 +298,9 @@ Résultats attendus :
 
 | Commande | Résultat attendu |
 |---|---|
-| `--check-only` | plan JSON seulement ; contient l'URL du pack et indique si `tools/recalibrate.py` du core est présent ; aucun daemon et aucun secret IPC |
-| `--once` | un cycle de watchdog ; les daemons présents démarrent en observation puis s'arrêtent proprement |
-| sans option | observation continue avec l'intervalle watchdog de deux secondes |
+| `--check-only` | plan JSON seulement ; contient l'URL du pack, indique si `tools/recalibrate.py` du core est présent, et annonce `http://127.0.0.1:9955` ; aucun daemon, aucune console, aucun navigateur et aucun secret IPC |
+| `--once` | un cycle de watchdog ; les daemons présents et la console du pack démarrent en observation puis s'arrêtent proprement |
+| sans option | observation continue avec l'intervalle watchdog de deux secondes ; sert la page de suivi par défaut et ouvre le navigateur sauf CI, `--no-browser`, ou `dashboard.open_browser: false` |
 | `--enforce` | mode actif des enfants ; action opérateur explicite uniquement |
 
 Lancer les tests de contrat avant une release candidate :
@@ -333,9 +336,10 @@ siem_telemetry:
 dashboard:
   host: "127.0.0.1"
   port: 9955
+  open_browser: true
 ```
 
-Le port 8899 est laissé au service local qui l'occupe déjà sur l'hôte de référence ; le pack utilise 8898. Les deux services edge restent sur la boucle locale. Si un port est occupé, le superviseur journalise `echec_demarrage_rapide` et n'arrête jamais un processus tiers.
+Le port 8899 est laissé au service local qui l'occupe déjà sur l'hôte de référence ; le pack utilise 8898. Les deux services edge restent sur la boucle locale. La console du pack écoute uniquement sur la boucle locale et refuse un hôte non local. Si un port est occupé, le superviseur journalise `echec_demarrage_rapide` et n'arrête jamais un processus tiers.
 
 Les services critiques protégés sont `EventLog`, `BFE`, `mpssvc`, `RemoteRegistry` et `W32Time`.
 
@@ -345,6 +349,7 @@ Les chemins de dépôt sont des défauts locaux. Un chemin manquant n'est cloné
 
 | Service | Dépôt | Type | Démarrage automatique |
 |---|---|---|---|
+| `pack_dashboard` | pack | page de suivi par défaut | oui, mode observation |
 | `core_engine` | core | CLI de benchmark one-shot | non |
 | `edge_honeypot` | edge | daemon | oui, mode observation |
 | `edge_soar_bridge` | edge | daemon | oui, mode observation |
@@ -362,7 +367,7 @@ Les enfants continus reçoivent la priorité CPU `BELOW_NORMAL` sous Windows (`S
 
 1. Noter l'heure d'alerte, l'hôte source, l'opérateur et le niveau courant.
 2. Lancer `python autopilot.py --check-only` pour confirmer la configuration prévue.
-3. Inspecter le dashboard local sur `http://127.0.0.1:9955`.
+3. Inspecter la page de suivi par défaut sur `http://127.0.0.1:9955` (`Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne`).
 4. Relire `D:\Temp\mammouth\autodefs\pack\autopilot.jsonl` et `runtime_state.json`.
 5. Corréler le journal de décision edge et la chaîne forensique du dépôt edge.
 6. Vérifier si le signal est un NAT connu, un transfert massif, un updater de confiance ou un faux positif local.

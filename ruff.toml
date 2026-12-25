@@ -33,7 +33,7 @@ ignore = [
 [lint.per-file-ignores]
 "autopilot.py" = ["PLR0913"]
 "python_soar/cognitive_tarpit.py" = ["E501"]
-"python_soar/local_web_dashboard.py" = ["E501"]
+"python_soar/local_web_dashboard.py" = ["E501", "PLW0603"]
 "python_soar/state_sync.py" = ["SIM115"]
 "python_soar/tui_dashboard.py" = ["E501"]
 "tests/*" = ["PLR0913"]

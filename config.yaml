@@ -55,3 +55,4 @@ dashboard:
   host: "127.0.0.1"
   port: 9955
   state_dir: "D:/Temp/mammouth/autodefs/pack"
+  open_browser: true

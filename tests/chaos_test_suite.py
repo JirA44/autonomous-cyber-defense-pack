@@ -259,10 +259,63 @@ def test_06_dashboard_csrf(tmp: Path = TMP_PAR_DEFAUT) -> None:
             assert (dossier / "manual_override.cmd").read_text(encoding="utf-8") == "CUT_WAN"
             with urllib.request.urlopen("http://127.0.0.1:19955/", timeout=5) as page:
                 html = page.read().decode("utf-8")
-            anglais = html.find("Local Offline Console")
+            anglais = html.find("Autonomous Cyber Defense - Local Offline Console")
             francais = html.find("Console locale hors-ligne")
-            assert anglais != -1 and francais != -1, "console sans texte bilingue"
+            assert anglais != -1 and francais != -1, "console sans titres de suivi"
             assert anglais < francais, "le francais precede l'anglais sur la console"
+            assert "Default tracking page" in html, "page de suivi par defaut absente"
+            assert "observation" in html.lower(), "mode observation absent de la page"
+            requete_hote = urllib.request.Request(
+                "http://127.0.0.1:19955/",
+                headers={"Host": "evil.example:19955"},
+            )
+            try:
+                urllib.request.urlopen(requete_hote, timeout=5)
+                raise AssertionError("Host non local accepte")
+            except urllib.error.HTTPError as erreur:
+                assert erreur.code == 403, f"Host non local : {erreur.code}"
+            try:
+                local_web_dashboard.build_server(host="0.0.0.0", port=19956)
+                raise AssertionError("ecoute hors boucle locale acceptee")
+            except OSError:
+                pass
+            assert dossier == local_web_dashboard.STATE_DIR, "etat console hors SWARM_PACK_STATE_DIR"
+            env_refuse = dict(os.environ)
+            env_refuse["SWARM_PACK_STATE_DIR"] = str(dossier)
+            env_refuse["SWARM_PACK_DASHBOARD_HOST"] = "0.0.0.0"
+            refuse = subprocess.run(
+                [sys.executable, str(RACINE / "python_soar" / "local_web_dashboard.py")],
+                capture_output=True,
+                text=True,
+                env=env_refuse,
+                timeout=10,
+                check=False,
+            )
+            assert refuse.returncode != 0, "hote non local n'a pas ete refuse"
+            import socket
+
+            occupant = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            occupant.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            occupant.bind(("127.0.0.1", 19956))
+            occupant.listen(1)
+            try:
+                env_occupe = dict(os.environ)
+                env_occupe["SWARM_PACK_STATE_DIR"] = str(dossier)
+                env_occupe["SWARM_PACK_DASHBOARD_HOST"] = "127.0.0.1"
+                env_occupe["SWARM_PACK_DASHBOARD_PORT"] = "19956"
+                occupe = subprocess.run(
+                    [sys.executable, str(RACINE / "python_soar" / "local_web_dashboard.py")],
+                    capture_output=True,
+                    text=True,
+                    env=env_occupe,
+                    timeout=10,
+                    check=False,
+                )
+                assert occupe.returncode != 0, "port occupe n'a pas fait echouer le demarrage"
+                temoin = socket.create_connection(("127.0.0.1", 19956), timeout=2)
+                temoin.close()
+            finally:
+                occupant.close()
         finally:
             serveur.shutdown()
             serveur.server_close()
@@ -423,6 +476,30 @@ def test_13_points_entree_quatre_briques(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert services["core_engine"]["continuous"] is False
     assert services["win11_audit"]["continuous"] is False
     assert services["redteam_fuzzer"]["continuous"] is False
+    console = services["pack_dashboard"]
+    assert console["present"] is True, "console locale absente du pack"
+    assert console["continuous"] is True, "console locale non continue"
+    assert console["autostart"] is True, "console locale non demarree par defaut"
+    assert console["command"][-1].endswith("local_web_dashboard.py"), "commande console incorrecte"
+    env_console = superviseur.environnement_service(console)
+    assert env_console.get("SWARM_PACK_STATE_DIR"), "etat console absent de l'environnement"
+    script_console = str(RACINE / "python_soar" / "local_web_dashboard.py")
+    sonde_import = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import runpy, sys; runpy.run_path(sys.argv[1], run_name='not_main')",
+            script_console,
+        ],
+        cwd=str(RACINE),
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=False,
+    )
+    assert sonde_import.returncode == 0, (
+        f"console non importable avec l'interpreteur isole : {sonde_import.stderr[-800:]}"
+    )
 
 
 @scenario(14, "Watchdog : les commandes one-shot ne sont pas supervisees et la priorite enfant est reduite")
@@ -503,12 +580,32 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert charge["pack"]["version"] == autopilot.version_pack()
     assert "present" in charge["recalibration"]
     assert charge["mode"] == "observation"
+    tableau = charge.get("dashboard") or {}
+    assert tableau.get("url") == "http://127.0.0.1:9955", f"URL de suivi absente : {tableau}"
+    assert tableau.get("default_tracking_page") is True, "page de suivi par defaut non annoncee"
+    assert tableau.get("bind") == "127.0.0.1", "liaison console hors boucle locale"
+    assert "pack_dashboard" in (charge.get("services") or {}), "pack_dashboard absent du plan"
+    assert charge["services"]["pack_dashboard"]["autostart"] is True
+    import socket
+
+    sonde = socket.socket()
+    try:
+        sonde.settimeout(0.5)
+        sonde.connect(("127.0.0.1", 9955))
+        raise AssertionError("--check-only a demarre la console")
+    except OSError:
+        pass
+    finally:
+        sonde.close()
     readme = (RACINE / "README.md").read_text(encoding="utf-8")
     pos_en = readme.find("## English")
     pos_fr = readme.find("## Français")
     assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
     assert pos_en < pos_fr, "README: le francais precede l'anglais"
-    assert "0.1.5" in readme
+    assert "0.1.6" in readme
+    assert "http://127.0.0.1:9955" in readme
+    assert "Autonomous Cyber Defense - Local Offline Console" in readme
+    assert "Console locale hors-ligne" in readme
     sert = readme.find("### What it is for")
     marche = readme.find("### How it works")
     resultats = readme.find("### Results")

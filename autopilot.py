@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -48,8 +49,9 @@ def presentation_pack() -> dict[str, Any]:
             ),
             "how_it_works": (
                 "autopilot.py reads config.yaml, finds the real entry points, "
-                "and by default only prints a plan or watches local daemons in "
-                "observation (dry_run: true). --enforce, remediation, and any WAN "
+                "and by default watches local daemons in observation "
+                "(dry_run: true) and serves the tracking page at "
+                "http://127.0.0.1:9955. --enforce, remediation, and any WAN "
                 "cut require an explicit human action."
             ),
             "results": {
@@ -75,9 +77,10 @@ def presentation_pack() -> dict[str, Any]:
             ),
             "comment_ca_marche": (
                 "autopilot.py lit config.yaml, trouve les vrais points d'entree, "
-                "et par defaut affiche seulement un plan ou surveille les daemons "
-                "locaux en observation (dry_run: true). --enforce, la remediation "
-                "et toute coupure WAN exigent une action humaine explicite."
+                "et par defaut surveille les daemons locaux en observation "
+                "(dry_run: true) et sert la page de suivi sur "
+                "http://127.0.0.1:9955. --enforce, la remediation et toute "
+                "coupure WAN exigent une action humaine explicite."
             ),
             "resultats": {
                 "claim": "resultats mesures, pas un claim de production",
@@ -171,6 +174,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "host": "127.0.0.1",
         "port": 9955,
         "state_dir": str(STATE_DIR),
+        "open_browser": True,
     },
 }
 
@@ -499,7 +503,9 @@ class Superviseur:
         autostart: bool,
         requires_explicit: bool = False,
         module: str | None = None,
+        repo_root: Path | None = None,
     ) -> dict[str, Any]:
+        racine = repo_root if repo_root is not None else self.chemin_depot(repository)
         return {
             "name": nom,
             "repository": repository,
@@ -511,7 +517,7 @@ class Superviseur:
             "autostart": autostart,
             "requires_explicit": requires_explicit,
             "module": module,
-            "repo_root": str(self.chemin_depot(repository)),
+            "repo_root": str(racine),
         }
 
     def services_geres(self) -> dict[str, dict[str, Any]]:
@@ -519,6 +525,17 @@ class Superviseur:
         python = sys.executable
         lanceur = str(BASE_DIR / "pack_launcher.py")
         services: dict[str, dict[str, Any]] = {}
+        console = BASE_DIR / "python_soar" / "local_web_dashboard.py"
+        services["pack_dashboard"] = self._service(
+            repository="pack",
+            nom="pack_dashboard",
+            chemin=console,
+            commande=[python, str(console)],
+            cwd=BASE_DIR,
+            continuous=True,
+            autostart=True,
+            repo_root=BASE_DIR,
+        )
         core = self.chemin_depot("core")
         entree_core = core / "swarm_defense" / "cli.py"
         services["core_engine"] = self._service(
@@ -669,7 +686,21 @@ class Superviseur:
         if module and racine:
             env["SWARM_PACK_REPO"] = racine
             env["SWARM_PACK_MODULE"] = str(module)
+        if service.get("name") == "pack_dashboard":
+            tableau = self.config.get("dashboard") or {}
+            env["SWARM_PACK_STATE_DIR"] = str(STATE_DIR)
+            env["SWARM_PACK_DASHBOARD_HOST"] = str(tableau.get("host") or "127.0.0.1")
+            env["SWARM_PACK_DASHBOARD_PORT"] = str(int(tableau.get("port") or 9955))
         return env
+
+    def url_console(self) -> str:
+        """URL locale de la page de suivi. Toujours en boucle locale."""
+        tableau = self.config.get("dashboard") or {}
+        hote = str(tableau.get("host") or "127.0.0.1").strip() or "127.0.0.1"
+        if hote not in {"127.0.0.1", "localhost", "::1"}:
+            hote = "127.0.0.1"
+        port = int(tableau.get("port") or 9955)
+        return f"http://{hote}:{port}"
 
     def _autorise_restart(self, nom: str) -> bool:
         maintenant = time.time()
@@ -838,6 +869,24 @@ class Superviseur:
                 ecrire_journal("service_arrete", service=nom)
         self.processus.clear()
 
+    def ouvrir_page_suivi(self) -> None:
+        """Ouvre la console locale dans le navigateur, sauf CI ou refus explicite."""
+        tableau = self.config.get("dashboard") or {}
+        if not bool(tableau.get("open_browser", True)):
+            return
+        if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"):
+            return
+        if os.environ.get("SWARM_PACK_NO_BROWSER", "").strip() in {"1", "true", "yes"}:
+            return
+        url = self.url_console()
+        print(f"[CONSOLE] Default tracking page: {url}")
+        print(f"[CONSOLE] Page de suivi par defaut : {url}")
+        try:
+            webbrowser.open(url)
+        except OSError as erreur:
+            print(f"[CONSOLE] Browser not opened: {erreur}")
+            print(f"[CONSOLE] Navigateur non ouvert : {erreur}")
+
     def tourner_forever(self) -> None:
         systeme = self.config.get("system", {}) or {}
         mode = "OBSERVATION (dry_run)" if systeme.get("dry_run", True) else "PROTECTION ACTIVE"
@@ -845,6 +894,7 @@ class Superviseur:
         print(f"=== PACK AUTONOME DE CYBERDEFENSE [{mode}] | {horodatage} ===")
         print(json.dumps(self.preparer_depots(), ensure_ascii=False, indent=2))
         intervalle = float(systeme.get("watchdog_interval_seconds", 2.0))
+        page_ouverte = False
         try:
             while True:
                 for action in self.cycle_watchdog():
@@ -853,6 +903,13 @@ class Superviseur:
                             f"[WATCHDOG] {action['service']} : {action['action']} "
                             f"({action['latence_ms']} ms)"
                         )
+                    if (
+                        not page_ouverte
+                        and action.get("service") == "pack_dashboard"
+                        and action.get("action") in {"demarre", "relance"}
+                    ):
+                        self.ouvrir_page_suivi()
+                        page_ouverte = True
                 self.cycle_recalibration()
                 time.sleep(intervalle)
         except KeyboardInterrupt:
@@ -893,6 +950,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run one watchdog cycle then quit. Execute un seul cycle de watchdog puis quitte.",
     )
+    parseur.add_argument(
+        "--no-browser",
+        action="store_true",
+        help=(
+            "Do not open the default tracking page in a browser. "
+            "N'ouvre pas la page de suivi par defaut dans un navigateur."
+        ),
+    )
     mode = parseur.add_mutually_exclusive_group()
     mode.add_argument(
         "--dry-run",
@@ -914,6 +979,10 @@ def main(argv: list[str] | None = None) -> int:
         config["system"]["dry_run"] = True
     if args.enforce:
         config["system"]["dry_run"] = False
+    if args.no_browser:
+        tableau = dict(config.get("dashboard") or {})
+        tableau["open_browser"] = False
+        config["dashboard"] = tableau
 
     superviseur = Superviseur(config)
     if args.bootstrap_only:
@@ -936,6 +1005,12 @@ def main(argv: list[str] | None = None) -> int:
             },
             "depots": superviseur.preparer_depots(),
             "services": superviseur.services_geres(),
+            "dashboard": {
+                "url": superviseur.url_console(),
+                "default_tracking_page": True,
+                "open_browser": bool((config.get("dashboard") or {}).get("open_browser", True)),
+                "bind": "127.0.0.1",
+            },
             "watchdog_interval_seconds": float(
                 config.get("system", {}).get("watchdog_interval_seconds", 2.0)
             ),

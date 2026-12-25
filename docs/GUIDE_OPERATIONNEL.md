@@ -10,7 +10,7 @@ This pack is a local supervisor for four existing cyberdefense tools. It is for 
 
 ### How it works
 
-`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default only prints a plan or watches local daemons in observation (`dry_run: true`). No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
+`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
 
 ### Results
 
@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 ### 1. Purpose and status
 
-This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.5`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
+This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.6`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
 
 The four components remain independent repositories:
 
@@ -55,7 +55,7 @@ cd D:\Code\autonomous-cyber-defense-pack
 python autopilot.py --check-only
 ```
 
-The JSON output contains the pack identity (`pack.url`, `pack.version`), the mode, the four repositories, the entry points, the watchdog interval, the recalibration window, whether the core calibrator is present, and the state paths. No daemon is started and the IPC secret is not created.
+The JSON output contains the pack identity (`pack.url`, `pack.version`), the mode, the four repositories, the entry points, the watchdog interval, the recalibration window, whether the core calibrator is present, the state paths, and the default tracking page `http://127.0.0.1:9955`. No daemon is started, the console is not served, no browser is opened, and the IPC secret is not created.
 
 #### 3.2 Single cycle
 
@@ -63,7 +63,7 @@ The JSON output contains the pack identity (`pack.url`, `pack.version`), the mod
 python autopilot.py --once
 ```
 
-Present edge daemons start with `SWARM_DRY_RUN=1` and `BELOW_NORMAL` CPU priority, then stop. One-shot commands for the engine, the audit, and the fuzzer are listed and never relaunched in a loop by the watchdog.
+Present edge daemons and the pack console start with `SWARM_DRY_RUN=1` and `BELOW_NORMAL` CPU priority, then stop. One-shot commands for the engine, the audit, and the fuzzer are listed and never relaunched in a loop by the watchdog.
 
 #### 3.3 Continuous observation
 
@@ -71,7 +71,7 @@ Present edge daemons start with `SWARM_DRY_RUN=1` and `BELOW_NORMAL` CPU priorit
 python autopilot.py
 ```
 
-The watchdog keeps the configured interval, two seconds by default. Each child restarts with a limit of ten restarts per minute. Recalibration is limited to one cycle per 24-hour window.
+The watchdog keeps the configured interval, two seconds by default. Each child restarts with a limit of ten restarts per minute. Recalibration is limited to one cycle per 24-hour window. Continuous start serves the default tracking page at `http://127.0.0.1:9955` and opens the browser unless `--no-browser`, `dashboard.open_browser: false`, or CI is set.
 
 #### 3.4 Active mode
 
@@ -134,7 +134,7 @@ sudo bash install_and_run.sh --apply
 
 | Interface | Address | Use |
 |---|---|---|
-| Pack dashboard | `http://127.0.0.1:9955` | state, journal, CSRF-protected action request |
+| Pack dashboard | `http://127.0.0.1:9955` | default tracking page: state, journal, CSRF-protected action request |
 | Edge honeypot | `127.0.0.1:8898` by default (`system.soar_honeypot_port`) | capture and T3 tarpit |
 | Edge actuator | `127.0.0.1:9944` by default (`system.soar_actuator_port`) | local JSON-lines protocol |
 | TTY console | local | inspection and `CUT_WAN` / `RESTORE` requests |
@@ -255,7 +255,7 @@ Ce pack est un superviseur local de quatre outils de cyberdéfense déjà exista
 
 ### Comment ça marche
 
-`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut affiche seulement un plan ou surveille les daemons locaux en observation (`dry_run: true`). Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
+`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
 
 ### Résultats
 
@@ -273,7 +273,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 ### 1. Objet et statut
 
-Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.5` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
+Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.6` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
 
 Les quatre briques restent des dépôts indépendants :
 
@@ -300,7 +300,7 @@ cd D:\Code\autonomous-cyber-defense-pack
 python autopilot.py --check-only
 ```
 
-La sortie JSON contient l'identité du pack (`pack.url`, `pack.version`), le mode, les quatre dépôts, les points d'entrée, l'intervalle du watchdog, la fenêtre de recalibration, la présence du calibrateur core et les chemins de l'état. Aucun daemon n'est lancé et le secret IPC n'est pas créé.
+La sortie JSON contient l'identité du pack (`pack.url`, `pack.version`), le mode, les quatre dépôts, les points d'entrée, l'intervalle du watchdog, la fenêtre de recalibration, la présence du calibrateur core, les chemins de l'état et la page de suivi par défaut `http://127.0.0.1:9955`. Aucun daemon n'est lancé, la console n'est pas servie, aucun navigateur n'est ouvert et le secret IPC n'est pas créé.
 
 #### 3.2 Cycle unique
 
@@ -308,7 +308,7 @@ La sortie JSON contient l'identité du pack (`pack.url`, `pack.version`), le mod
 python autopilot.py --once
 ```
 
-Les daemons edge présents sont démarrés avec `SWARM_DRY_RUN=1`, une priorité CPU `BELOW_NORMAL`, puis arrêtés. Les commandes one-shot du moteur, de l'audit et du fuzzer sont listées mais jamais relancées en boucle par le watchdog.
+Les daemons edge présents et la console du pack sont démarrés avec `SWARM_DRY_RUN=1`, une priorité CPU `BELOW_NORMAL`, puis arrêtés. Les commandes one-shot du moteur, de l'audit et du fuzzer sont listées mais jamais relancées en boucle par le watchdog.
 
 #### 3.3 Observation continue
 
@@ -316,7 +316,7 @@ Les daemons edge présents sont démarrés avec `SWARM_DRY_RUN=1`, une priorité
 python autopilot.py
 ```
 
-Le watchdog conserve l'intervalle configuré, deux secondes par défaut. Chaque enfant est redémarré avec une limite de dix redémarrages par minute. La recalibration est limitée à un cycle par fenêtre de 24 heures.
+Le watchdog conserve l'intervalle configuré, deux secondes par défaut. Chaque enfant est redémarré avec une limite de dix redémarrages par minute. La recalibration est limitée à un cycle par fenêtre de 24 heures. Le démarrage continu sert la page de suivi par défaut sur `http://127.0.0.1:9955` et ouvre le navigateur sauf `--no-browser`, `dashboard.open_browser: false`, ou CI.
 
 #### 3.4 Mode actif
 
@@ -379,7 +379,7 @@ Le mode `--apply` installe :
 
 | Interface | Adresse | Usage |
 |---|---|---|
-| Dashboard pack | `http://127.0.0.1:9955` | état, journal, demande d'action protégée par CSRF |
+| Dashboard pack | `http://127.0.0.1:9955` | page de suivi par défaut : état, journal, demande d'action protégée par CSRF |
 | Honeypot edge | `127.0.0.1:8898` par défaut (`system.soar_honeypot_port`) | capture et tarpit T3 |
 | Actuateur edge | `127.0.0.1:9944` par défaut (`system.soar_actuator_port`) | protocole JSON-lines local |
 | Console TTY | locale | inspection et demandes `CUT_WAN` / `RESTORE` |

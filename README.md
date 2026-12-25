@@ -10,7 +10,7 @@ This pack is a local supervisor for four existing cyberdefense tools. It is for 
 
 ### How it works
 
-`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default only prints a plan or watches local daemons in observation (`dry_run: true`). No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
+`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
 
 ### Results
 
@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 > **Compress defense response to milliseconds. Dilate attacker time into hours.**
 
-Version **0.1.5** — local orchestration, observation mode by default.
+Version **0.1.6** — local orchestration, observation mode by default.
 
 This pack assembles four public JirA44 components without merging them into a monolith:
 
@@ -50,9 +50,9 @@ python autopilot.py --once
 python autopilot.py
 ```
 
-- `--check-only` prints only the JSON plan; no repository, process, or secret is created. The plan opens with what the pack is for, how it works, and the measured results, then the public pack URL and whether `tools/recalibrate.py` is present in the core repository.
+- `--check-only` prints only the JSON plan; no repository, process, or secret is created. The plan opens with what the pack is for, how it works, and the measured results, then the public pack URL, whether `tools/recalibrate.py` is present in the core repository, and the default tracking page `http://127.0.0.1:9955`. It does not start the console or open a browser.
 - `--once` starts the local daemons that are present in observation mode, then stops them cleanly.
-- with no option, `autopilot.py` stays in observation (`dry_run: true`).
+- with no option, `autopilot.py` stays in observation (`dry_run: true`) and opens the default tracking page `http://127.0.0.1:9955`. Use `--no-browser` to serve the page without opening a browser.
 
 #### Isolated interpreter: why an explicit launcher
 
@@ -99,7 +99,7 @@ Active mode is never enabled silently. `--enforce` requires an explicit action a
 | `python tests\stress_and_visual_report.py` | 10,000 in-memory sessions and a measured PNG |
 | `python -m ruff check .` | Pack lint (`ruff.toml` included) |
 
-The pack dashboard listens on `http://127.0.0.1:9955`. The edge honeypot and the Rust actuator stay on `127.0.0.1`, on ports driven by `system.soar_honeypot_port` (8898 by default, because 8899 is occupied by another local service on the host) and `system.soar_actuator_port` (9944). A busy port is reported by the supervisor (`echec_demarrage_rapide`) and no third-party process is stopped.
+By default, `python autopilot.py` starts the pack dashboard and opens `http://127.0.0.1:9955`. The page title is `Autonomous Cyber Defense - Local Offline Console`, with `Console locale hors-ligne` underneath. `--check-only` only announces that URL. The edge honeypot and the Rust actuator stay on `127.0.0.1`, on ports driven by `system.soar_honeypot_port` (8898 by default, because 8899 is occupied by another local service on the host) and `system.soar_actuator_port` (9944). A busy port is reported by the supervisor (`echec_demarrage_rapide`) and no third-party process is stopped.
 
 Public operator text is English first, then French underneath. Machine tokens such as `echec_demarrage_rapide` stay unchanged.
 
@@ -170,7 +170,7 @@ GitHub CI clones the four public components into `companions/` (pinned SHAs) and
 
 ### Honest limits
 
-- **Shadow Mode by default.** `0.1.5` does not claim to be a production-qualified version.
+- **Shadow Mode by default.** `0.1.6` does not claim to be a production-qualified version.
 - Engine thresholds are calibrated on synthetic traffic. Shadow calibration on the operator's traffic is mandatory before any activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` is absent from the inspected clone. If the calibrator stays absent, the supervisor logs a clean degradation and launches no substitute recalibrator.
 - The pack performs no automatic update, no automatic download by default, no dependency installation, and no administrator elevation.
@@ -201,7 +201,7 @@ Ce pack est un superviseur local de quatre outils de cyberdéfense déjà exista
 
 ### Comment ça marche
 
-`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut affiche seulement un plan ou surveille les daemons locaux en observation (`dry_run: true`). Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
+`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
 
 ### Résultats
 
@@ -219,7 +219,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 > **Comprimer le temps de defense en millisecondes. Dilater le temps d'attaque en heures.**
 
-Version **0.1.5** — orchestration locale, mode observation par défaut.
+Version **0.1.6** — orchestration locale, mode observation par défaut.
 
 Dépôt public : [`https://github.com/JirA44/autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack)
 
@@ -243,9 +243,9 @@ python autopilot.py --once
 python autopilot.py
 ```
 
-- `--check-only` affiche uniquement le plan JSON ; aucun dépôt, processus ou secret n'est créé. Le plan s'ouvre sur l'utilité, le fonctionnement et les résultats mesurés, puis l'URL publique du pack et indique si `tools/recalibrate.py` est présent dans le dépôt core.
+- `--check-only` affiche uniquement le plan JSON ; aucun dépôt, processus ou secret n'est créé. Le plan s'ouvre sur l'utilité, le fonctionnement et les résultats mesurés, puis l'URL publique du pack, indique si `tools/recalibrate.py` est présent dans le dépôt core, et annonce la page de suivi par défaut `http://127.0.0.1:9955`. Il ne démarre pas la console et n'ouvre pas de navigateur.
 - `--once` démarre les daemons locaux présents en mode observation, puis les arrête proprement.
-- sans option, `autopilot.py` reste en observation (`dry_run: true`).
+- sans option, `autopilot.py` reste en observation (`dry_run: true`) et ouvre la page de suivi par défaut `http://127.0.0.1:9955`. `--no-browser` sert la page sans ouvrir de navigateur.
 
 #### Interpréteur isolé : pourquoi un lanceur explicite
 
@@ -292,7 +292,7 @@ Le mode actif n'est jamais activé silencieusement. `--enforce` demande une acti
 | `python tests\stress_and_visual_report.py` | 10 000 sessions en mémoire et PNG mesuré |
 | `python -m ruff check .` | Lint du pack (`ruff.toml` inclus) |
 
-Le dashboard du pack écoute sur `http://127.0.0.1:9955`. Le honeypot edge et l'actuateur Rust restent sur `127.0.0.1`, ports pilotés par `system.soar_honeypot_port` (8898 par défaut, car 8899 est occupé par un autre service local sur la machine hôte) et `system.soar_actuator_port` (9944). Un port déjà occupé est signalé par le superviseur (`echec_demarrage_rapide`) sans qu'aucun processus tiers ne soit arrêté.
+Par défaut, `python autopilot.py` démarre le dashboard du pack et ouvre `http://127.0.0.1:9955`. Le titre de la page est `Autonomous Cyber Defense - Local Offline Console`, avec `Console locale hors-ligne` en dessous. `--check-only` annonce seulement cette URL. Le honeypot edge et l'actuateur Rust restent sur `127.0.0.1`, ports pilotés par `system.soar_honeypot_port` (8898 par défaut, car 8899 est occupé par un autre service local sur la machine hôte) et `system.soar_actuator_port` (9944). Un port déjà occupé est signalé par le superviseur (`echec_demarrage_rapide`) sans qu'aucun processus tiers ne soit arrêté.
 
 Le texte opérateur public est en anglais d'abord, puis en français en dessous. Les jetons machine tels que `echec_demarrage_rapide` restent inchangés.
 
@@ -363,7 +363,7 @@ La CI GitHub clone les quatre briques publiques dans `companions/` (SHA épingl�
 
 ### Limites honnêtes
 
-- **Shadow Mode par défaut.** `0.1.5` ne prétend pas être une version qualifiée pour la production.
+- **Shadow Mode par défaut.** `0.1.6` ne prétend pas être une version qualifiée pour la production.
 - Les seuils du moteur sont calibrés sur trafic synthétique. Une calibration shadow sur le trafic de l'exploitant est obligatoire avant toute activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` est absent du clone consulté. Si le calibrateur reste absent, le superviseur journalise une dégradation propre et ne lance aucun recalibrateur.
 - Le pack n'effectue ni mise à jour automatique, ni téléchargement automatique par défaut, ni installation de dépendances, ni élévation administrateur.

@@ -16,28 +16,64 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import socket
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+# Interpreteur Windows isole : le repertoire du script n'est pas ajoute a sys.path.
+_REPERTOIRE_SOAR = str(Path(__file__).resolve().parent)
+if _REPERTOIRE_SOAR not in sys.path:
+    sys.path.insert(0, _REPERTOIRE_SOAR)
+
 try:
     import psutil
 except ImportError:
     psutil = None  # type: ignore
 
-from feedback_reporter import DefenseFeedbackSystem
-from state_sync import StateSync
+from feedback_reporter import DefenseFeedbackSystem  # noqa: E402
+from state_sync import StateSync  # noqa: E402
 
 __all__ = ["CrisisDashboardHandler", "build_server", "main"]
 
+HOTES_LOCAUX = {"127.0.0.1", "localhost", "::1"}
 HOST = "127.0.0.1"
 PORT = 9955
 TAILLE_MAX_CORPS = 64 * 1024
 ORIGINES_AUTORISEES = {f"http://{HOST}:{PORT}", f"http://localhost:{PORT}"}
 
-STATE_DIR = Path(os.environ.get("SWARM_PACK_STATE_DIR", "."))
+
+def repertoire_etat() -> Path:
+    """Repertoire d'etat du pack : variable d'env, sinon D: Windows, sinon /tmp."""
+    surcharge = os.environ.get("SWARM_PACK_STATE_DIR", "").strip()
+    if surcharge:
+        return Path(surcharge)
+    if os.name == "nt":
+        return Path(r"D:\Temp\mammouth\autodefs\pack")
+    return Path("/tmp/mammouth-pack")
+
+
+def appliquer_ecoute_locale() -> tuple[str, int]:
+    """Lit l'ecoute demandee et refuse toute adresse hors boucle locale."""
+    global HOST, PORT, ORIGINES_AUTORISEES
+    hote = os.environ.get("SWARM_PACK_DASHBOARD_HOST", HOST).strip() or HOST
+    if hote not in HOTES_LOCAUX:
+        raise SystemExit(f"dashboard host refused: {hote}")
+    try:
+        port = int(os.environ.get("SWARM_PACK_DASHBOARD_PORT", str(PORT)))
+    except ValueError as erreur:
+        raise SystemExit("dashboard port refused") from erreur
+    if port < 1 or port > 65535:
+        raise SystemExit("dashboard port refused")
+    HOST = "127.0.0.1" if hote == "localhost" else hote
+    PORT = port
+    ORIGINES_AUTORISEES = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+    return HOST, PORT
+
+STATE_DIR = repertoire_etat()
 STATE_FILE = STATE_DIR / "runtime_state.json"
 COMMANDE_FILE = STATE_DIR / "manual_override.cmd"
 
@@ -51,7 +87,7 @@ HTML_PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crisis Console and Audit - Swarm Defense</title>
+<title>Autonomous Cyber Defense - Local Offline Console</title>
 <style>
   body { font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3; margin: 20px auto; max-width: 960px; padding: 0 12px; }
   .card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
@@ -70,6 +106,7 @@ HTML_PAGE = """<!DOCTYPE html>
 <body>
   <h1>Autonomous Cyber Defense - Local Offline Console</h1>
   <p>Console locale hors-ligne</p>
+  <p>Default tracking page. Page de suivi par defaut.</p>
   <div class="card">
     <h2>What it is for</h2>
     <p>Local supervisor for four existing cyberdefense tools. One place to see the plan, start observation, keep a forensic journal, and keep containment behind a human decision. It is not a production shield.</p>
@@ -300,14 +337,39 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
         self._repondre(404, b"introuvable")
 
 
-def build_server(host: str = HOST, port: int = PORT) -> HTTPServer:
-    return HTTPServer((host, port), CrisisDashboardHandler)
+class ServeurConsole(HTTPServer):
+    """HTTP local : un port deja pris doit echouer, y compris sous Windows."""
+
+    allow_reuse_address = False
+
+    def server_bind(self) -> None:
+        if os.name == "nt":
+            exclusif = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+            if exclusif is not None:
+                self.socket.setsockopt(socket.SOL_SOCKET, exclusif, 1)
+        super().server_bind()
+
+
+def build_server(host: str | None = None, port: int | None = None) -> HTTPServer:
+    hote = HOST if host is None else host
+    port_ecoute = PORT if port is None else port
+    if hote not in HOTES_LOCAUX:
+        raise OSError(f"dashboard host refused: {hote}")
+    hote_ecoute = "127.0.0.1" if hote == "localhost" else hote
+    return ServeurConsole((hote_ecoute, port_ecoute), CrisisDashboardHandler)
 
 
 def main() -> int:
-    serveur = build_server()
+    appliquer_ecoute_locale()
+    try:
+        serveur = build_server()
+    except OSError as erreur:
+        print(f"[WEB-CONSOLE] Start failed: {erreur}")
+        print(f"[WEB-CONSOLE] Echec de demarrage : {erreur}")
+        return 1
     print(f"[WEB-CONSOLE] Local console ready on http://{HOST}:{PORT} (CSRF token active)")
     print(f"[WEB-CONSOLE] Console locale prete sur http://{HOST}:{PORT} (jeton CSRF actif)")
+    print("[WEB-CONSOLE] Default tracking page. Page de suivi par defaut.")
     thread = threading.Thread(target=serveur.serve_forever, daemon=True)
     thread.start()
     try:
