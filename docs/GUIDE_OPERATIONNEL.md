@@ -10,7 +10,7 @@ This pack is a local supervisor for four existing cyberdefense tools. It is for 
 
 ### How it works
 
-`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
+`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local remarks feed an advisory adaptation proposal that the supervisor refreshes on each observation cycle. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
 
 ### Results
 
@@ -19,7 +19,7 @@ These are measured results, not a production claim.
 | Result | Value | Source |
 |---|---|---|
 | Default mode | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Contract tests | 21/21 chaos scenarios pass | `python tests\chaos_test_suite.py` |
+| Contract tests | 22/22 chaos scenarios pass | `python tests\chaos_test_suite.py` |
 | Pack IPC latency, HMAC | p50 `0.0450 ms`, p99 `0.1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Core T3 false positives, synthetic traffic | `0.004325%` (`1/23,119` human sessions) | `isp-ai-swarm-defense/results/results.json` |
 | Core T3 detection, synthetic traffic | `81.667637%` (`35,064/42,935` attacker sessions) | `isp-ai-swarm-defense/results/results.json` |
@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 ### 1. Purpose and status
 
-This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.6`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
+This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.7`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
 
 The four components remain independent repositories:
 
@@ -55,7 +55,7 @@ cd D:\Code\autonomous-cyber-defense-pack
 python autopilot.py --check-only
 ```
 
-The JSON output contains the pack identity (`pack.url`, `pack.version`), the mode, the four repositories, the entry points, the watchdog interval, the recalibration window, whether the core calibrator is present, the state paths, and the default tracking page `http://127.0.0.1:9955`. No daemon is started, the console is not served, no browser is opened, and the IPC secret is not created.
+The JSON output contains the pack identity (`pack.url`, `pack.version`), the mode, the four repositories, the entry points, the watchdog interval, the recalibration window, whether the core calibrator is present, the state paths, the default tracking page `http://127.0.0.1:9955`, and the local feedback snapshot. No daemon is started, the console is not served, no browser is opened, and the IPC secret is not created.
 
 #### 3.2 Single cycle
 
@@ -71,7 +71,7 @@ Present edge daemons and the pack console start with `SWARM_DRY_RUN=1` and `BELO
 python autopilot.py
 ```
 
-The watchdog keeps the configured interval, two seconds by default. Each child restarts with a limit of ten restarts per minute. Recalibration is limited to one cycle per 24-hour window. Continuous start serves the default tracking page at `http://127.0.0.1:9955` and opens the browser unless `--no-browser`, `dashboard.open_browser: false`, or CI is set.
+The watchdog keeps the configured interval, two seconds by default. Each child restarts with a limit of ten restarts per minute. Recalibration is limited to one cycle per 24-hour window. Each observation cycle also refreshes the local advisory adaptation proposal. Continuous start serves the default tracking page at `http://127.0.0.1:9955` and opens the browser unless `--no-browser`, `dashboard.open_browser: false`, or CI is set.
 
 #### 3.4 Active mode
 
@@ -198,6 +198,14 @@ cd D:\Code\win-edge-soar
 
 For a false positive, record the process, path, and context. Local exceptions are kept outside the repository by `feedback_reporter`.
 
+### 8.1 Local feedback and advisory adaptation
+
+The pack collects operator remarks, false-positive exceptions, and a minimal host profile (OS, hashed machine label, software contexts already typed in remarks). It stores them in the pack state directory. It does not collect secrets, tokens, or raw user files, and it does not upload telemetry.
+
+The local loop writes `system_profile.json` and `adaptation_proposal.json`. The proposal lists observation notes, exception candidates, and tuning ideas. It is advisory: it does not change containment thresholds, does not flip `dry_run`, and does not activate `--enforce`, WAN cut, or remediation. Human approval remains required. These proposals are not production tuning.
+
+The tracking console shows the latest summary and proposal. `--check-only` includes the same snapshot without starting daemons.
+
 ### 9. Recalibration
 
 The expected calibrator is `tools/recalibrate.py` in the core repository. It is absent from the inspected clone. In that case:
@@ -216,6 +224,8 @@ On Windows, default state lives under `D:\Temp\mammouth\autodefs\pack`:
 - `runtime_state.json`: shared state;
 - `ipc_secret.key`: local HMAC secret, never in the repository;
 - `manual_override.cmd`: human action request;
+- `feedback_audit.jsonl` and `local_exceptions.json`: operator remarks and local exceptions;
+- `system_profile.json` and `adaptation_proposal.json`: local host profile and advisory proposal;
 - forensic logs and component archives according to their own configuration.
 
 Never version these files. Do not transmit attacker or end-user data without anonymization.
@@ -229,7 +239,7 @@ python tests\stress_and_visual_report.py
 python -m ruff check .
 ```
 
-The chaos suite must never stop a real service. It covers 21 scenarios, including rehabilitation, shedding under constraint, the forensic chain, IPC authentication, envelope fuzzing, NAT, canary, L0 to L4 escalation, the launcher contract, and a real core smoke run. Scenario 4 checks secondary services of the current OS (Windows: `SSDPSRV` / `WinRM` / `LanmanServer`; Linux: `avahi-daemon` / `ssh` / `smbd`). Scenario 17 detects `win_swarm_actuator.exe` on Windows and `linux_swarm_actuator` on Linux. The core smoke (scenario 21) requires the core repository: locally through `config.yaml`, in CI through `SWARM_PACK_CORE_PATH`. Stress measures 10,000 in-memory sessions and produces `docs/before_after.png`.
+The chaos suite must never stop a real service. It covers 22 scenarios, including rehabilitation, shedding under constraint, the forensic chain, IPC authentication, envelope fuzzing, NAT, canary, L0 to L4 escalation, the launcher contract, a real core smoke run, and the local advisory feedback loop. Scenario 4 checks secondary services of the current OS (Windows: `SSDPSRV` / `WinRM` / `LanmanServer`; Linux: `avahi-daemon` / `ssh` / `smbd`). Scenario 17 detects `win_swarm_actuator.exe` on Windows and `linux_swarm_actuator` on Linux. The core smoke (scenario 21) requires the core repository: locally through `config.yaml`, in CI through `SWARM_PACK_CORE_PATH`. Scenario 22 checks persistence, proposal generation, and that adaptation never flips `dry_run` or applies containment. Stress measures 10,000 in-memory sessions and produces `docs/before_after.png`.
 
 ### 12. Criteria for leaving observation mode
 
@@ -255,7 +265,7 @@ Ce pack est un superviseur local de quatre outils de cyberdéfense déjà exista
 
 ### Comment ça marche
 
-`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
+`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Les remarques locales alimentent une proposition d'adaptation consultative que le superviseur rafraîchit à chaque cycle d'observation. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
 
 ### Résultats
 
@@ -264,7 +274,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 | Résultat | Valeur | Source |
 |---|---|---|
 | Mode par défaut | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Tests de contrat | 21/21 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
+| Tests de contrat | 22/22 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
 | Latence IPC du pack, HMAC | p50 `0,0450 ms`, p99 `0,1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Faux positifs T3 du core, trafic synthétique | `0,004325 %` (`1/23 119` sessions humaines) | `isp-ai-swarm-defense/results/results.json` |
 | Détection T3 du core, trafic synthétique | `81,667637 %` (`35 064/42 935` sessions attaquantes) | `isp-ai-swarm-defense/results/results.json` |
@@ -273,7 +283,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 ### 1. Objet et statut
 
-Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.6` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
+Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.7` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
 
 Les quatre briques restent des dépôts indépendants :
 
@@ -300,7 +310,7 @@ cd D:\Code\autonomous-cyber-defense-pack
 python autopilot.py --check-only
 ```
 
-La sortie JSON contient l'identité du pack (`pack.url`, `pack.version`), le mode, les quatre dépôts, les points d'entrée, l'intervalle du watchdog, la fenêtre de recalibration, la présence du calibrateur core, les chemins de l'état et la page de suivi par défaut `http://127.0.0.1:9955`. Aucun daemon n'est lancé, la console n'est pas servie, aucun navigateur n'est ouvert et le secret IPC n'est pas créé.
+La sortie JSON contient l'identité du pack (`pack.url`, `pack.version`), le mode, les quatre dépôts, les points d'entrée, l'intervalle du watchdog, la fenêtre de recalibration, la présence du calibrateur core, les chemins de l'état, la page de suivi par défaut `http://127.0.0.1:9955` et l'instantané de retour local. Aucun daemon n'est lancé, la console n'est pas servie, aucun navigateur n'est ouvert et le secret IPC n'est pas créé.
 
 #### 3.2 Cycle unique
 
@@ -316,7 +326,7 @@ Les daemons edge présents et la console du pack sont démarrés avec `SWARM_DRY
 python autopilot.py
 ```
 
-Le watchdog conserve l'intervalle configuré, deux secondes par défaut. Chaque enfant est redémarré avec une limite de dix redémarrages par minute. La recalibration est limitée à un cycle par fenêtre de 24 heures. Le démarrage continu sert la page de suivi par défaut sur `http://127.0.0.1:9955` et ouvre le navigateur sauf `--no-browser`, `dashboard.open_browser: false`, ou CI.
+Le watchdog conserve l'intervalle configuré, deux secondes par défaut. Chaque enfant est redémarré avec une limite de dix redémarrages par minute. La recalibration est limitée à un cycle par fenêtre de 24 heures. Chaque cycle d'observation rafraîchit aussi la proposition d'adaptation consultative locale. Le démarrage continu sert la page de suivi par défaut sur `http://127.0.0.1:9955` et ouvre le navigateur sauf `--no-browser`, `dashboard.open_browser: false`, ou CI.
 
 #### 3.4 Mode actif
 
@@ -443,6 +453,14 @@ cd D:\Code\win-edge-soar
 
 Pour un faux positif, enregistrer le processus, le chemin et le contexte. Les exceptions locales sont conservées hors du dépôt par le module `feedback_reporter`.
 
+### 8.1 Retour local et adaptation consultative
+
+Le pack collecte les remarques opérateur, les exceptions de faux positifs et un profil d'hôte minimal (OS, label machine haché, contextes logiciels déjà saisis). Il les stocke dans le répertoire d'état du pack. Il ne collecte ni secrets, ni jetons, ni fichiers utilisateur bruts, et il ne téléverse aucune télémétrie.
+
+La boucle locale écrit `system_profile.json` et `adaptation_proposal.json`. La proposition liste des notes d'observation, des candidats d'exception et des idées de réglage. Elle est consultative : elle ne change pas les seuils de confinement, ne bascule pas `dry_run`, et n'active ni `--enforce`, ni coupure WAN, ni remédiation. La validation humaine reste obligatoire. Ces propositions ne sont pas un réglage de production.
+
+La console de suivi affiche le dernier résumé et la proposition. `--check-only` inclut le même instantané sans démarrer de daemon.
+
 ### 9. Recalibration
 
 Le calibrateur attendu est `tools/recalibrate.py` dans le dépôt core. Il est absent du clone consulté. Dans ce cas :
@@ -461,6 +479,8 @@ Sur Windows, l'état par défaut est sous `D:\Temp\mammouth\autodefs\pack` :
 - `runtime_state.json` : état partagé ;
 - `ipc_secret.key` : secret HMAC local, jamais dans le dépôt ;
 - `manual_override.cmd` : demande d'action humaine ;
+- `feedback_audit.jsonl` et `local_exceptions.json` : remarques opérateur et exceptions locales ;
+- `system_profile.json` et `adaptation_proposal.json` : profil d'hôte local et proposition consultative ;
 - journaux forensiques et archives des briques selon leur configuration propre.
 
 Ne jamais versionner ces fichiers. Ne pas transmettre de données d'attaquant ou d'utilisateurs finaux sans anonymisation.
@@ -474,7 +494,7 @@ python tests\stress_and_visual_report.py
 python -m ruff check .
 ```
 
-La suite de chaos ne doit jamais arrêter un service réel. Elle couvre 21 scénarios, dont la réhabilitation, le delestage sous contrainte, la chaîne forensique, l'authentification IPC, le fuzzing d'enveloppe, le NAT, le canary, l'escalade L0 à L4, le contrat du lanceur et l'exécution réelle du smoke core. Le scénario 4 vérifie les services secondaires de l'OS courant (Windows : `SSDPSRV` / `WinRM` / `LanmanServer` ; Linux : `avahi-daemon` / `ssh` / `smbd`). Le scénario 17 détecte `win_swarm_actuator.exe` sous Windows et `linux_swarm_actuator` sous Linux. Le smoke core (scénario 21) exige que le dépôt core soit présent : en local via `config.yaml`, en CI via `SWARM_PACK_CORE_PATH`. Le stress mesure 10 000 sessions en mémoire et produit `docs/before_after.png`.
+La suite de chaos ne doit jamais arrêter un service réel. Elle couvre 22 scénarios, dont la réhabilitation, le delestage sous contrainte, la chaîne forensique, l'authentification IPC, le fuzzing d'enveloppe, le NAT, le canary, l'escalade L0 à L4, le contrat du lanceur, l'exécution réelle du smoke core et la boucle de retour consultative locale. Le scénario 4 vérifie les services secondaires de l'OS courant (Windows : `SSDPSRV` / `WinRM` / `LanmanServer` ; Linux : `avahi-daemon` / `ssh` / `smbd`). Le scénario 17 détecte `win_swarm_actuator.exe` sous Windows et `linux_swarm_actuator` sous Linux. Le smoke core (scénario 21) exige que le dépôt core soit présent : en local via `config.yaml`, en CI via `SWARM_PACK_CORE_PATH`. Le scénario 22 vérifie la persistance, la génération de proposition, et que l'adaptation ne bascule jamais `dry_run` et n'applique aucun confinement. Le stress mesure 10 000 sessions en mémoire et produit `docs/before_after.png`.
 
 ### 12. Critères de sortie de mode observation
 

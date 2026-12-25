@@ -48,6 +48,7 @@ from service_shedder import (  # noqa: E402
 )
 from service_shedder import AutonomousServiceShedder  # noqa: E402
 from state_sync import StateSync  # noqa: E402
+from system_feedback_loop import LocalFeedbackLoop  # noqa: E402
 
 import autopilot  # noqa: E402
 
@@ -602,7 +603,7 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     pos_fr = readme.find("## Français")
     assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
     assert pos_en < pos_fr, "README: le francais precede l'anglais"
-    assert "0.1.6" in readme
+    assert "0.1.7" in readme
     assert "http://127.0.0.1:9955" in readme
     assert "Autonomous Cyber Defense - Local Offline Console" in readme
     assert "Console locale hors-ligne" in readme
@@ -620,7 +621,7 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert "dry_run: true" in presentation["en"]["how_it_works"]
     assert presentation["en"]["results"]["end_to_end_real_traffic_latency"] == "not measured"
     assert presentation["en"]["results"]["production_qualification"] == "not qualified"
-    assert presentation["en"]["results"]["contract_tests"].startswith("21/21")
+    assert presentation["en"]["results"]["contract_tests"].startswith("22/22")
     assert next(iter(charge.keys())) == "presentation"
     for relatif in (
         "docs/GUIDE_OPERATIONNEL.md",
@@ -817,11 +818,99 @@ def test_21_smoke_core_executable() -> None:
     )
 
 
+@scenario(22, "Retour local : persistance, proposition consultative, dry_run inchange")
+def test_22_feedback_adaptation_loop(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_feedback_loop"
+    dossier.mkdir(parents=True, exist_ok=True)
+    for nom in (
+        "feedback_audit.jsonl",
+        "local_exceptions.json",
+        "system_profile.json",
+        "adaptation_proposal.json",
+        "manual_override.cmd",
+    ):
+        cible = dossier / nom
+        if cible.exists():
+            cible.unlink()
+    config_avant = autopilot.charger_config()
+    assert config_avant["system"]["dry_run"] is True, "le pack n'est plus en observation"
+    assert (config_avant.get("siem_telemetry") or {}).get("enabled") is False
+    systeme = DefenseFeedbackSystem(dossier)
+    systeme.submit_critique(
+        category="FALSE_POSITIVE",
+        system_context="Windows 11 + OneDrive",
+        description="OneDrive lit un fichier temoin pendant l'observation",
+        whitelisted_process="onedrive.exe",
+    )
+    boucle = LocalFeedbackLoop(dossier, dry_run=True)
+    premier = boucle.snapshot(write=False)
+    assert premier["summary"]["remark_count"] >= 1, "remarque non relue"
+    assert not (dossier / "adaptation_proposal.json").exists(), "snapshot lecture a ecrit"
+    instantane = boucle.refresh()
+    assert (dossier / "system_profile.json").is_file(), "profil systeme non persiste"
+    assert (dossier / "adaptation_proposal.json").is_file(), "proposition non persistee"
+    profil = json.loads((dossier / "system_profile.json").read_text(encoding="utf-8"))
+    assert profil.get("machine_label"), "label machine absent"
+    assert profil.get("secrets_collected") is False
+    assert "hostname" not in profil
+    proposition = instantane["proposal"]
+    assert proposition["advisory"] is True
+    assert proposition["applies_containment"] is False
+    assert proposition["changes_dry_run"] is False
+    assert proposition["enables_enforce"] is False
+    assert proposition["production_tuning"] is False
+    notes = " ".join(proposition.get("observation_notes") or [])
+    assert "OneDrive" in notes or "onedrive" in notes.lower(), "proposition sans le contexte local"
+    candidats = proposition.get("exception_candidates") or []
+    assert any(item.get("value") == "onedrive.exe" for item in candidats), "candidat d'exception absent"
+    superviseur = autopilot.Superviseur({"system": {"dry_run": True}})
+    with patch.object(autopilot, "STATE_DIR", dossier), patch.object(
+        autopilot, "LOG_PATH", dossier / "autopilot.jsonl"
+    ):
+        cycle = superviseur.cycle_feedback_adaptation()
+    assert cycle["applies_containment"] is False
+    assert cycle["changes_dry_run"] is False
+    assert superviseur.config["system"]["dry_run"] is True, "l'adaptation a quitte l'observation"
+    assert not (dossier / "manual_override.cmd").exists(), "l'adaptation a ecrit une commande"
+    config_apres = autopilot.charger_config()
+    assert config_apres["system"]["dry_run"] is True, "config.yaml dry_run a change"
+    env_plan = dict(os.environ)
+    env_plan["SWARM_PACK_STATE_DIR"] = str(dossier)
+    plan = subprocess.run(
+        [sys.executable, str(RACINE / "autopilot.py"), "--check-only"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=str(RACINE),
+        env=env_plan,
+    )
+    assert plan.returncode == 0, plan.stderr
+    charge = json.loads(plan.stdout)
+    boucle_plan = charge.get("feedback_loop") or {}
+    assert boucle_plan.get("advisory") is True, "plan sans boucle consultative"
+    assert boucle_plan.get("local_only") is True
+    assert boucle_plan.get("telemetry_upload") is False
+    assert boucle_plan.get("changes_dry_run") is False
+    assert (boucle_plan.get("summary") or {}).get("remark_count", 0) >= 1
+    assert charge["mode"] == "observation"
+    import socket
+
+    sonde = socket.socket()
+    try:
+        sonde.settimeout(0.5)
+        sonde.connect(("127.0.0.1", 9955))
+        raise AssertionError("--check-only a demarre la console")
+    except OSError:
+        pass
+    finally:
+        sonde.close()
+
+
 def main() -> int:
     print("=" * 74)
     print("  SWARM DEFENSE - SUITE DE SCENARIOS ADVERSES")
     print("=" * 74)
-    for numero in range(1, 22):
+    for numero in range(1, 23):
         globals()[f"test_{numero:02d}_" + _suffixe(numero)]()
     print("-" * 74)
     reussis = sum(1 for _, ok, _ in RESULTATS if ok)
@@ -855,6 +944,7 @@ def _suffixe(numero: int) -> str:
         19: "watchdog_echec_demarrage_rapide",
         20: "lanceur_import_module",
         21: "smoke_core_executable",
+        22: "feedback_adaptation_loop",
     }
     return noms[numero]
 

@@ -16,6 +16,8 @@ logs/
 runtime_state.json
 manual_override.cmd
 local_exceptions.json
+system_profile.json
+adaptation_proposal.json
 permanent_signatures.json
 
 .env

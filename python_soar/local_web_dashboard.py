@@ -36,6 +36,7 @@ except ImportError:
 
 from feedback_reporter import DefenseFeedbackSystem  # noqa: E402
 from state_sync import StateSync  # noqa: E402
+from system_feedback_loop import LocalFeedbackLoop  # noqa: E402
 
 __all__ = ["CrisisDashboardHandler", "build_server", "main"]
 
@@ -79,6 +80,7 @@ COMMANDE_FILE = STATE_DIR / "manual_override.cmd"
 
 JETON_CSRF = secrets.token_hex(24)
 GESTIONNAIRE = DefenseFeedbackSystem(STATE_DIR)
+BOUCLE_FEEDBACK = LocalFeedbackLoop(STATE_DIR, dry_run=True)
 ETAT = StateSync(STATE_FILE)
 
 
@@ -111,15 +113,15 @@ HTML_PAGE = """<!DOCTYPE html>
     <h2>What it is for</h2>
     <p>Local supervisor for four existing cyberdefense tools. One place to see the plan, start observation, keep a forensic journal, and keep containment behind a human decision. It is not a production shield.</p>
     <h2>How it works</h2>
-    <p>This console stays on 127.0.0.1. Observation is the default. Actions below are recorded; the agent executes them. --enforce, remediation, and any WAN cut require an explicit human action.</p>
+    <p>This console stays on 127.0.0.1. Observation is the default. Local remarks feed an advisory adaptation proposal. Actions below are recorded; the agent executes them. --enforce, remediation, and any WAN cut require an explicit human action.</p>
     <h2>Results</h2>
-    <p>Measured: chaos 21/21; pack IPC HMAC p50 0.0450 ms, p99 0.1349 ms; core T3 synthetic false positives 0.004325% (1/23119), detection 81.667637% (35064/42935). End-to-end real-traffic latency: not measured. Production: not qualified.</p>
+    <p>Measured: chaos 22/22; pack IPC HMAC p50 0.0450 ms, p99 0.1349 ms; core T3 synthetic false positives 0.004325% (1/23119), detection 81.667637% (35064/42935). End-to-end real-traffic latency: not measured. Production: not qualified.</p>
     <h2>À quoi ça sert</h2>
     <p>Superviseur local de quatre outils de cyberdéfense déjà existants. Un seul endroit pour voir le plan, démarrer l'observation, garder un journal forensique, et laisser le confinement derrière une décision humaine. Ce n'est pas un bouclier de production.</p>
     <h2>Comment ça marche</h2>
-    <p>Cette console reste sur 127.0.0.1. L'observation est le défaut. Les actions ci-dessous sont enregistrées ; l'agent les exécute. --enforce, la remédiation et toute coupure WAN exigent une action humaine explicite.</p>
+    <p>Cette console reste sur 127.0.0.1. L'observation est le défaut. Les remarques locales alimentent une proposition d'adaptation consultative. Les actions ci-dessous sont enregistrées ; l'agent les exécute. --enforce, la remédiation et toute coupure WAN exigent une action humaine explicite.</p>
     <h2>Résultats</h2>
-    <p>Mesuré : chaos 21/21 ; IPC HMAC du pack p50 0,0450 ms, p99 0,1349 ms ; T3 core synthétique faux positifs 0,004325 % (1/23 119), détection 81,667637 % (35 064/42 935). Latence trafic réel : non mesurée. Production : non qualifié.</p>
+    <p>Mesuré : chaos 22/22 ; IPC HMAC du pack p50 0,0450 ms, p99 0,1349 ms ; T3 core synthétique faux positifs 0,004325 % (1/23 119), détection 81,667637 % (35 064/42 935). Latence trafic réel : non mesurée. Production : non qualifié.</p>
   </div>
   <p class="warn">Observation mode by default. The actions below are recorded and executed by the agent, never directly by the page.</p>
   <p class="warn">Mode observation par defaut. Les actions ci-dessous sont enregistrees et executees par l'agent, jamais directement par la page.</p>
@@ -180,6 +182,15 @@ En attente de telemetrie...</pre>
     <span id="fb_status" style="margin-left:10px; color:#3fb950;"></span>
   </div>
 
+  <div class="card">
+    <h3>Latest local feedback and advisory adaptation</h3>
+    <p>Dernier retour local et adaptation consultative</p>
+    <p class="warn">Proposals stay local. They do not change containment thresholds and do not activate protection.</p>
+    <p class="warn">Les propositions restent locales. Elles ne changent pas les seuils de confinement et n'activent pas la protection.</p>
+    <pre id="feedback_loop">Waiting for local feedback...
+En attente du retour local...</pre>
+  </div>
+
 <script>
 const JETON = "__CSRF_TOKEN__";
 async function refresh() {
@@ -195,6 +206,20 @@ async function refresh() {
   document.getElementById('nat').textContent = data.nat_spared;
   document.getElementById('mode').textContent = data.dry_run ? 'observation' : 'active / actif';
   document.getElementById('logs').textContent = (data.events || []).map(e => new Date(e.ts * 1000).toISOString() + ' - ' + e.message).join('\\n');
+  const loop = data.feedback_loop || {};
+  const summary = loop.summary || {};
+  const proposal = loop.proposal || {};
+  document.getElementById('feedback_loop').textContent = JSON.stringify({
+    remark_count: summary.remark_count || 0,
+    latest_remark: summary.latest_remark || null,
+    profile: summary.profile || {},
+    observation_notes: proposal.observation_notes || [],
+    exception_candidates: proposal.exception_candidates || [],
+    tuning_ideas: proposal.tuning_ideas || [],
+    advisory: true,
+    applies_containment: false,
+    changes_dry_run: false
+  }, null, 2);
 }
 async function sendCmd(action) {
   const res = await fetch('/api/action', {
@@ -218,7 +243,10 @@ async function sendFeedback() {
     body: JSON.stringify(payload)
   });
   document.getElementById('fb_status').textContent = res.ok ? 'Remark saved and exception applied. / Remarque enregistree et exception appliquee.' : 'Failed / Echec (' + res.status + ')';
-  if (res.ok) document.getElementById('fb_desc').value = '';
+  if (res.ok) {
+    document.getElementById('fb_desc').value = '';
+    refresh();
+  }
   setTimeout(() => { document.getElementById('fb_status').textContent = ''; }, 4000);
 }
 setInterval(refresh, 1000);
@@ -279,6 +307,7 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
             else:
                 etat["cpu"] = None
                 etat["ram"] = None
+            etat["feedback_loop"] = BOUCLE_FEEDBACK.snapshot(write=False)
             self._repondre(200, json.dumps(etat, default=str).encode("utf-8"), "application/json")
             return
         self._repondre(404, b"introuvable")
@@ -332,7 +361,12 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
                 whitelisted_ip=corps.get("whitelisted_ip"),
                 whitelisted_process=corps.get("whitelisted_process"),
             )
-            self._repondre(200, b"remarque enregistree")
+            instantane = BOUCLE_FEEDBACK.refresh()
+            self._repondre(
+                200,
+                json.dumps(instantane, default=str).encode("utf-8"),
+                "application/json",
+            )
             return
         self._repondre(404, b"introuvable")
 

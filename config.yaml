@@ -56,3 +56,10 @@ dashboard:
   port: 9955
   state_dir: "D:/Temp/mammouth/autodefs/pack"
   open_browser: true
+
+# Local user-system feedback. Advisory only. Never uploads, never flips dry_run.
+feedback_loop:
+  enabled: true
+  local_only: true
+  upload: false
+  advisory_only: true

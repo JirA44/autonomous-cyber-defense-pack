@@ -10,7 +10,7 @@ This pack is a local supervisor for four existing cyberdefense tools. It is for 
 
 ### How it works
 
-`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
+`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local user-system feedback refreshes an advisory adaptation proposal. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
 
 ### Results
 
@@ -19,14 +19,14 @@ These are measured results, not a production claim.
 | Result | Value | Source |
 |---|---|---|
 | Default mode | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Contract tests | 21/21 chaos scenarios pass | `python tests\chaos_test_suite.py` |
+| Contract tests | 22/22 chaos scenarios pass | `python tests\chaos_test_suite.py` |
 | Pack IPC latency, HMAC | p50 `0.0450 ms`, p99 `0.1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Core T3 false positives, synthetic traffic | `0.004325%` (`1/23,119` human sessions) | `isp-ai-swarm-defense/results/results.json` |
 | Core T3 detection, synthetic traffic | `81.667637%` (`35,064/42,935` attacker sessions) | `isp-ai-swarm-defense/results/results.json` |
 | End-to-end pack latency on real traffic | not measured | `docs/RUNBOOK.md` |
 | Production qualification | not qualified | observation only |
 
-**Version 0.1.6 — Observation / Shadow Mode — 25 December 2026**
+**Version 0.1.7 — Observation / Shadow Mode — 25 December 2026**
 
 ## Decision requested
 
@@ -45,13 +45,13 @@ The pack adds one configuration and one supervisor without replacing those algor
 
 ## Architecture and operating model
 
-`autopilot.py` loads four repository definitions, detects their real entry points, starts continuous edge daemons and the pack console, records each decision, restarts failed children with bounded frequency and reduced CPU priority, and limits recalibration to one cycle per configured window. The IPC secret remains HMAC-protected outside the repository. Continuous start serves the default tracking page `http://127.0.0.1:9955`. `--check-only` announces that URL and starts nothing.
+`autopilot.py` loads four repository definitions, detects their real entry points, starts continuous edge daemons and the pack console, records each decision, restarts failed children with bounded frequency and reduced CPU priority, and limits recalibration to one cycle per configured window. The IPC secret remains HMAC-protected outside the repository. Continuous start serves the default tracking page `http://127.0.0.1:9955`. Each observation cycle refreshes a local advisory adaptation proposal from operator remarks, false-positive exceptions, and a minimal host profile. `--check-only` announces that URL, includes the feedback snapshot, and starts nothing.
 
 Because the reference Windows interpreter runs in isolated mode (`python311._pth`), bricks are started through `pack_launcher.py`, which inserts the target repository root into `sys.path` explicitly instead of relying on `PYTHONPATH`. A child that exits immediately is reported as `echec_demarrage_rapide` instead of being counted as started.
 
 | Automated in real time | Human-governed |
 |---|---|
-| observation, scoring, logging, health checks, state updates, bounded restart, reports | threshold approval, `--enforce`, remediation, firewall or scheduled-task creation, L4 isolation, restoration, expiry of every block |
+| observation, scoring, logging, health checks, state updates, bounded restart, reports, local advisory adaptation proposals | threshold approval, `--enforce`, remediation, firewall or scheduled-task creation, L4 isolation, restoration, expiry of every block |
 
 The local dashboard is the default tracking page, bound to `127.0.0.1:9955`. The edge honeypot (`127.0.0.1:8898`) and Rust actuator (`127.0.0.1:9944`) stay on loopback, on ports owned by the pack configuration. Child processes receive `BELOW_NORMAL` priority on Windows and nice value 10 on POSIX.
 
@@ -71,9 +71,9 @@ Pack-owned evidence gathered on the reference host:
 - 23 December 2026: chaos 21/21 revalidated locally after the CI portability changes of `0.1.1`.
 - GitHub CI for `0.1.0` failed because the runners lacked the core repository and two scenarios assumed Windows paths; `0.1.1` checks out the four public companions at pinned SHAs.
 - 23 December 2026: pytest requirement raised to `>=9.2.0` after green CI on Python 3.11 and 3.12. numpy 2.5.5 was not merged: it requires Python 3.12 and the 3.11 jobs failed. numpy floor then raised to `>=2.4.6` after green CI on Python 3.11 and 3.12. Dependabot ignores numpy `>=2.5.0` and no longer watches cargo.
-- `python autopilot.py --check-only` returns the offline plan, exit code 0, no daemon and no secret created. From `0.1.2` the plan includes the public pack URL and whether the core calibrator file is present. From `0.1.3` public operator text is English first, then French underneath. From `0.1.4` the README opens with what the pack is for, how it works, and the measured results. From `0.1.5` the same opening is in `--check-only`, the guide, the runbook, the executive summary, and the local consoles. From `0.1.6` `python autopilot.py` starts the default tracking page `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` at `http://127.0.0.1:9955`. `--check-only` announces that URL and does not start the console.
+- `python autopilot.py --check-only` returns the offline plan, exit code 0, no daemon and no secret created. From `0.1.2` the plan includes the public pack URL and whether the core calibrator file is present. From `0.1.3` public operator text is English first, then French underneath. From `0.1.4` the README opens with what the pack is for, how it works, and the measured results. From `0.1.5` the same opening is in `--check-only`, the guide, the runbook, the executive summary, and the local consoles. From `0.1.6` `python autopilot.py` starts the default tracking page `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` at `http://127.0.0.1:9955`. `--check-only` announces that URL and does not start the console. From `0.1.7` the pack keeps a local user-system feedback loop: remarks, exceptions, and a minimal host profile persist in the state directory, and the supervisor refreshes an advisory proposal on each observation cycle. The proposal does not change `dry_run` and does not apply containment.
 - `python autopilot.py --once` starts the three continuous edge daemons and the pack console in observation mode and stops them cleanly, with the journal recording each start and stop.
-- The adversarial suite passes 21 of 21 scenarios, including an executable core smoke run.
+- The adversarial suite passes 22 of 22 scenarios, including an executable core smoke run and the local advisory feedback loop.
 - `win11-sec-audit` runs in audit-only mode with exit code 0.
 - `python -m ruff check .` reports no finding.
 - The Windows and Linux installers both produce their plan without applying anything.
@@ -124,7 +124,7 @@ Ce pack est un superviseur local de quatre outils de cyberdéfense déjà exista
 
 ### Comment ça marche
 
-`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
+`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Le retour local des systèmes utilisateurs rafraîchit une proposition d'adaptation consultative. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
 
 ### Résultats
 
@@ -133,14 +133,14 @@ Ce sont des résultats mesurés, pas un claim de production.
 | Résultat | Valeur | Source |
 |---|---|---|
 | Mode par défaut | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Tests de contrat | 21/21 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
+| Tests de contrat | 22/22 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
 | Latence IPC du pack, HMAC | p50 `0,0450 ms`, p99 `0,1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Faux positifs T3 du core, trafic synthétique | `0,004325 %` (`1/23 119` sessions humaines) | `isp-ai-swarm-defense/results/results.json` |
 | Détection T3 du core, trafic synthétique | `81,667637 %` (`35 064/42 935` sessions attaquantes) | `isp-ai-swarm-defense/results/results.json` |
 | Latence de bout en bout du pack sur trafic réel | non mesurée | `docs/RUNBOOK.md` |
 | Qualification production | non qualifié | observation seulement |
 
-**Version 0.1.6 — Observation / Shadow Mode — 25 décembre 2026**
+**Version 0.1.7 — Observation / Shadow Mode — 25 décembre 2026**
 
 Dépôt public : https://github.com/JirA44/autonomous-cyber-defense-pack
 
@@ -161,13 +161,13 @@ Le pack ajoute une configuration et un superviseur sans remplacer ces algorithme
 
 ### Architecture et modèle d'exploitation
 
-`autopilot.py` charge quatre définitions de dépôt, détecte leurs vrais points d'entrée, démarre les daemons edge continus et la console du pack, enregistre chaque décision, redémarre les enfants en échec avec une fréquence bornée et une priorité CPU réduite, et limite la recalibration à un cycle par fenêtre configurée. Le secret IPC reste protégé par HMAC hors du dépôt. Le démarrage continu sert la page de suivi par défaut `http://127.0.0.1:9955`. `--check-only` annonce cette URL et ne démarre rien.
+`autopilot.py` charge quatre définitions de dépôt, détecte leurs vrais points d'entrée, démarre les daemons edge continus et la console du pack, enregistre chaque décision, redémarre les enfants en échec avec une fréquence bornée et une priorité CPU réduite, et limite la recalibration à un cycle par fenêtre configurée. Le secret IPC reste protégé par HMAC hors du dépôt. Le démarrage continu sert la page de suivi par défaut `http://127.0.0.1:9955`. Chaque cycle d'observation rafraîchit une proposition d'adaptation consultative locale à partir des remarques opérateur, des exceptions de faux positifs et d'un profil d'hôte minimal. `--check-only` annonce cette URL, inclut l'instantané de retour, et ne démarre rien.
 
 Comme l'interpréteur Windows de référence tourne en mode isolé (`python311._pth`), les briques démarrent via `pack_launcher.py`, qui insère explicitement la racine du dépôt cible dans `sys.path` au lieu de s'appuyer sur `PYTHONPATH`. Un enfant qui quitte immédiatement est signalé `echec_demarrage_rapide` au lieu d'être compté comme démarré.
 
 | Automatisé en temps réel | Gouverné par l'humain |
 |---|---|
-| observation, scoring, journalisation, contrôles de santé, mises à jour d'état, redémarrage borné, rapports | approbation de seuil, `--enforce`, remédiation, création de pare-feu ou de tâche planifiée, isolement L4, restauration, expiration de chaque blocage |
+| observation, scoring, journalisation, contrôles de santé, mises à jour d'état, redémarrage borné, rapports, propositions d'adaptation consultatives locales | approbation de seuil, `--enforce`, remédiation, création de pare-feu ou de tâche planifiée, isolement L4, restauration, expiration de chaque blocage |
 
 Le dashboard local est la page de suivi par défaut, liée à `127.0.0.1:9955`. Le honeypot edge (`127.0.0.1:8898`) et l'actuateur Rust (`127.0.0.1:9944`) restent sur la boucle locale, sur des ports appartenant à la configuration du pack. Les processus enfants reçoivent la priorité `BELOW_NORMAL` sous Windows et la valeur nice 10 sous POSIX.
 
@@ -187,9 +187,9 @@ Preuves appartenant au pack, recueillies sur l'hôte de référence :
 - 23 décembre 2026 : chaos 21/21 revalidé localement après les changements de portabilité CI de `0.1.1`.
 - La CI GitHub de `0.1.0` a échoué parce que les runners n'avaient pas le dépôt core et que deux scénarios supposaient des chemins Windows ; `0.1.1` clone les quatre compagnons publics à des SHA épinglés.
 - 23 décembre 2026 : exigence pytest portée à `>=9.2.0` après CI verte sous Python 3.11 et 3.12. numpy 2.5.5 n'a pas été fusionné : il exige Python 3.12 et les jobs 3.11 ont échoué. Le plancher numpy a ensuite été porté à `>=2.4.6` après CI verte sous Python 3.11 et 3.12. Dependabot ignore numpy `>=2.5.0` et ne surveille plus cargo.
-- `python autopilot.py --check-only` renvoie le plan hors-ligne, code 0, aucun daemon et aucun secret créé. Depuis `0.1.2`, le plan contient l'URL publique du pack et indique si le fichier calibrateur core est présent. Depuis `0.1.3`, le texte opérateur public est en anglais d'abord, puis en français en dessous. Depuis `0.1.4`, le README s'ouvre sur l'utilité du pack, son fonctionnement et les résultats mesurés. Depuis `0.1.5`, la même ouverture est dans `--check-only`, le guide, le runbook, la synthèse et les consoles locales. Depuis `0.1.6`, `python autopilot.py` démarre la page de suivi par défaut `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. `--check-only` annonce cette URL et ne démarre pas la console.
+- `python autopilot.py --check-only` renvoie le plan hors-ligne, code 0, aucun daemon et aucun secret créé. Depuis `0.1.2`, le plan contient l'URL publique du pack et indique si le fichier calibrateur core est présent. Depuis `0.1.3`, le texte opérateur public est en anglais d'abord, puis en français en dessous. Depuis `0.1.4`, le README s'ouvre sur l'utilité du pack, son fonctionnement et les résultats mesurés. Depuis `0.1.5`, la même ouverture est dans `--check-only`, le guide, le runbook, la synthèse et les consoles locales. Depuis `0.1.6`, `python autopilot.py` démarre la page de suivi par défaut `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. `--check-only` annonce cette URL et ne démarre pas la console. Depuis `0.1.7`, le pack conserve une boucle locale de retour système-utilisateur : remarques, exceptions et profil d'hôte minimal persistent dans le répertoire d'état, et le superviseur rafraîchit une proposition consultative à chaque cycle d'observation. La proposition ne change pas `dry_run` et n'applique aucun confinement.
 - `python autopilot.py --once` démarre les trois daemons edge continus et la console du pack en mode observation et les arrête proprement, le journal enregistrant chaque démarrage et arrêt.
-- La suite adversariale passe 21 scénarios sur 21, y compris un smoke core exécutable.
+- La suite adversariale passe 22 scénarios sur 22, y compris un smoke core exécutable et la boucle de retour consultative locale.
 - `win11-sec-audit` tourne en mode audit seul avec le code 0.
 - `python -m ruff check .` ne signale aucun finding.
 - Les installeurs Windows et Linux produisent tous deux leur plan sans rien appliquer.

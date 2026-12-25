@@ -25,6 +25,11 @@ from typing import Any
 BASE_DIR = Path(__file__).resolve().parent
 IS_WINDOWS = platform.system() == "Windows"
 PACK_URL = "https://github.com/JirA44/autonomous-cyber-defense-pack"
+_SOAR_DIR = str(BASE_DIR / "python_soar")
+if _SOAR_DIR not in sys.path:
+    sys.path.insert(0, _SOAR_DIR)
+
+from system_feedback_loop import snapshot_feedback_loop  # noqa: E402
 
 
 def version_pack() -> str:
@@ -51,13 +56,14 @@ def presentation_pack() -> dict[str, Any]:
                 "autopilot.py reads config.yaml, finds the real entry points, "
                 "and by default watches local daemons in observation "
                 "(dry_run: true) and serves the tracking page at "
-                "http://127.0.0.1:9955. --enforce, remediation, and any WAN "
-                "cut require an explicit human action."
+                "http://127.0.0.1:9955. Local user-system feedback refreshes "
+                "advisory adaptation proposals. --enforce, remediation, and "
+                "any WAN cut require an explicit human action."
             ),
             "results": {
                 "claim": "measured results, not a production claim",
                 "default_mode": "observation, dry_run: true",
-                "contract_tests": "21/21 chaos scenarios pass",
+                "contract_tests": "22/22 chaos scenarios pass",
                 "pack_ipc_hmac_p50_ms": 0.0450,
                 "pack_ipc_hmac_p99_ms": 0.1349,
                 "pack_ipc_source": "docs/before_after.png, 16/12/2026",
@@ -79,13 +85,15 @@ def presentation_pack() -> dict[str, Any]:
                 "autopilot.py lit config.yaml, trouve les vrais points d'entree, "
                 "et par defaut surveille les daemons locaux en observation "
                 "(dry_run: true) et sert la page de suivi sur "
-                "http://127.0.0.1:9955. --enforce, la remediation et toute "
+                "http://127.0.0.1:9955. Le retour local des systemes "
+                "utilisateurs rafraichit des propositions d'adaptation "
+                "consultatives. --enforce, la remediation et toute "
                 "coupure WAN exigent une action humaine explicite."
             ),
             "resultats": {
                 "claim": "resultats mesures, pas un claim de production",
                 "mode_par_defaut": "observation, dry_run: true",
-                "tests_de_contrat": "21/21 scenarios chaos reussis",
+                "tests_de_contrat": "22/22 scenarios chaos reussis",
                 "pack_ipc_hmac_p50_ms": 0.0450,
                 "pack_ipc_hmac_p99_ms": 0.1349,
                 "pack_ipc_source": "docs/before_after.png, 16/12/2026",
@@ -175,6 +183,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "port": 9955,
         "state_dir": str(STATE_DIR),
         "open_browser": True,
+    },
+    "feedback_loop": {
+        "enabled": True,
+        "local_only": True,
+        "upload": False,
+        "advisory_only": True,
     },
 }
 
@@ -810,6 +824,19 @@ class Superviseur:
             )
         return actions
 
+    def cycle_feedback_adaptation(self) -> dict[str, Any]:
+        """Rafraichit la proposition locale. N'applique aucun confinement."""
+        dry_run = bool((self.config.get("system") or {}).get("dry_run", True))
+        instantane = snapshot_feedback_loop(STATE_DIR, dry_run=dry_run, write=True)
+        ecrire_journal(
+            "feedback_proposal_refreshed",
+            advisory=True,
+            applies_containment=False,
+            changes_dry_run=False,
+            remark_count=(instantane.get("summary") or {}).get("remark_count", 0),
+        )
+        return instantane
+
     def cycle_recalibration(self) -> dict[str, Any] | None:
         """Declenche au plus une recalibration par fenetre configuree."""
         with self._verrou_recalibration:
@@ -910,6 +937,7 @@ class Superviseur:
                     ):
                         self.ouvrir_page_suivi()
                         page_ouverte = True
+                self.cycle_feedback_adaptation()
                 self.cycle_recalibration()
                 time.sleep(intervalle)
         except KeyboardInterrupt:
@@ -1021,6 +1049,11 @@ def main(argv: list[str] | None = None) -> int:
                 )
             ),
             "recalibration": superviseur.etat_calibrateur(),
+            "feedback_loop": snapshot_feedback_loop(
+                STATE_DIR,
+                dry_run=bool(config["system"].get("dry_run", True)),
+                write=False,
+            ),
             "network_protection": config.get("network_protection", {}) or {},
             "secret_ipc_path": str(SECRET_PATH),
             "journal": str(LOG_PATH),
@@ -1030,6 +1063,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.once:
         try:
             actions = superviseur.cycle_watchdog()
+            superviseur.cycle_feedback_adaptation()
             print(json.dumps(actions, ensure_ascii=False, indent=2))
         finally:
             superviseur.arreter()
