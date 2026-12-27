@@ -19,7 +19,7 @@ These are measured results, not a production claim.
 | Result | Value | Source |
 |---|---|---|
 | Default mode | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Contract tests | 22/22 chaos scenarios pass | `python tests\chaos_test_suite.py` |
+| Contract tests | 23/23 chaos scenarios pass | `python tests\chaos_test_suite.py` |
 | Pack IPC latency, HMAC | p50 `0.0450 ms`, p99 `0.1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Core T3 false positives, synthetic traffic | `0.004325%` (`1/23,119` human sessions) | `isp-ai-swarm-defense/results/results.json` |
 | Core T3 detection, synthetic traffic | `81.667637%` (`35,064/42,935` attacker sessions) | `isp-ai-swarm-defense/results/results.json` |
@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 ### 1. Purpose and status
 
-This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.7`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
+This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.8`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
 
 The four components remain independent repositories:
 
@@ -204,7 +204,7 @@ The pack collects operator remarks, false-positive exceptions, and a minimal hos
 
 The local loop writes `system_profile.json` and `adaptation_proposal.json`. The proposal lists observation notes, exception candidates, and tuning ideas. It is advisory: it does not change containment thresholds, does not flip `dry_run`, and does not activate `--enforce`, WAN cut, or remediation. Human approval remains required. These proposals are not production tuning.
 
-The tracking console shows the latest summary and proposal. `--check-only` includes the same snapshot without starting daemons.
+The tracking console shows the latest summary and proposal in English then French. An empty or stale proposal is marked explicitly. The operator can accept or dismiss the proposal as a local note. That note does not change `dry_run`, does not apply exception candidates, and does not activate protection. `--check-only` includes the same snapshot without starting daemons.
 
 ### 9. Recalibration
 
@@ -226,6 +226,7 @@ On Windows, default state lives under `D:\Temp\mammouth\autodefs\pack`:
 - `manual_override.cmd`: human action request;
 - `feedback_audit.jsonl` and `local_exceptions.json`: operator remarks and local exceptions;
 - `system_profile.json` and `adaptation_proposal.json`: local host profile and advisory proposal;
+- `proposal_operator_notes.jsonl`: local accept or dismiss notes; they do not change `dry_run`;
 - forensic logs and component archives according to their own configuration.
 
 Never version these files. Do not transmit attacker or end-user data without anonymization.
@@ -239,7 +240,7 @@ python tests\stress_and_visual_report.py
 python -m ruff check .
 ```
 
-The chaos suite must never stop a real service. It covers 22 scenarios, including rehabilitation, shedding under constraint, the forensic chain, IPC authentication, envelope fuzzing, NAT, canary, L0 to L4 escalation, the launcher contract, a real core smoke run, and the local advisory feedback loop. Scenario 4 checks secondary services of the current OS (Windows: `SSDPSRV` / `WinRM` / `LanmanServer`; Linux: `avahi-daemon` / `ssh` / `smbd`). Scenario 17 detects `win_swarm_actuator.exe` on Windows and `linux_swarm_actuator` on Linux. The core smoke (scenario 21) requires the core repository: locally through `config.yaml`, in CI through `SWARM_PACK_CORE_PATH`. Scenario 22 checks persistence, proposal generation, and that adaptation never flips `dry_run` or applies containment. Stress measures 10,000 in-memory sessions and produces `docs/before_after.png`.
+The chaos suite must never stop a real service. It covers 23 scenarios, including rehabilitation, shedding under constraint, the forensic chain, IPC authentication, envelope fuzzing, NAT, canary, L0 to L4 escalation, the launcher contract, a real core smoke run, the local advisory feedback loop, and operator proposal review. Scenario 4 checks secondary services of the current OS (Windows: `SSDPSRV` / `WinRM` / `LanmanServer`; Linux: `avahi-daemon` / `ssh` / `smbd`). Scenario 17 detects `win_swarm_actuator.exe` on Windows and `linux_swarm_actuator` on Linux. The core smoke (scenario 21) requires the core repository: locally through `config.yaml`, in CI through `SWARM_PACK_CORE_PATH`. Scenario 22 checks persistence, proposal generation, and that adaptation never flips `dry_run` or applies containment. Scenario 23 checks bilingual operator review, explicit empty or stale status, and that accept or dismiss is only a local note. Stress measures 10,000 in-memory sessions and produces `docs/before_after.png`.
 
 ### 12. Criteria for leaving observation mode
 
@@ -274,7 +275,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 | Résultat | Valeur | Source |
 |---|---|---|
 | Mode par défaut | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Tests de contrat | 22/22 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
+| Tests de contrat | 23/23 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
 | Latence IPC du pack, HMAC | p50 `0,0450 ms`, p99 `0,1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Faux positifs T3 du core, trafic synthétique | `0,004325 %` (`1/23 119` sessions humaines) | `isp-ai-swarm-defense/results/results.json` |
 | Détection T3 du core, trafic synthétique | `81,667637 %` (`35 064/42 935` sessions attaquantes) | `isp-ai-swarm-defense/results/results.json` |
@@ -283,7 +284,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 ### 1. Objet et statut
 
-Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.7` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
+Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.8` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
 
 Les quatre briques restent des dépôts indépendants :
 
@@ -459,7 +460,7 @@ Le pack collecte les remarques opérateur, les exceptions de faux positifs et un
 
 La boucle locale écrit `system_profile.json` et `adaptation_proposal.json`. La proposition liste des notes d'observation, des candidats d'exception et des idées de réglage. Elle est consultative : elle ne change pas les seuils de confinement, ne bascule pas `dry_run`, et n'active ni `--enforce`, ni coupure WAN, ni remédiation. La validation humaine reste obligatoire. Ces propositions ne sont pas un réglage de production.
 
-La console de suivi affiche le dernier résumé et la proposition. `--check-only` inclut le même instantané sans démarrer de daemon.
+La console de suivi affiche le dernier résumé et la proposition en anglais puis en français. Une proposition vide ou périmée est signalée explicitement. L'opérateur peut accepter ou rejeter la proposition comme note locale. Cette note ne change pas `dry_run`, n'applique pas les candidats d'exception et n'active pas la protection. `--check-only` inclut le même instantané sans démarrer de daemon.
 
 ### 9. Recalibration
 
@@ -481,6 +482,7 @@ Sur Windows, l'état par défaut est sous `D:\Temp\mammouth\autodefs\pack` :
 - `manual_override.cmd` : demande d'action humaine ;
 - `feedback_audit.jsonl` et `local_exceptions.json` : remarques opérateur et exceptions locales ;
 - `system_profile.json` et `adaptation_proposal.json` : profil d'hôte local et proposition consultative ;
+- `proposal_operator_notes.jsonl` : notes locales d'acceptation ou de rejet ; elles ne changent pas `dry_run` ;
 - journaux forensiques et archives des briques selon leur configuration propre.
 
 Ne jamais versionner ces fichiers. Ne pas transmettre de données d'attaquant ou d'utilisateurs finaux sans anonymisation.
@@ -494,7 +496,7 @@ python tests\stress_and_visual_report.py
 python -m ruff check .
 ```
 
-La suite de chaos ne doit jamais arrêter un service réel. Elle couvre 22 scénarios, dont la réhabilitation, le delestage sous contrainte, la chaîne forensique, l'authentification IPC, le fuzzing d'enveloppe, le NAT, le canary, l'escalade L0 à L4, le contrat du lanceur, l'exécution réelle du smoke core et la boucle de retour consultative locale. Le scénario 4 vérifie les services secondaires de l'OS courant (Windows : `SSDPSRV` / `WinRM` / `LanmanServer` ; Linux : `avahi-daemon` / `ssh` / `smbd`). Le scénario 17 détecte `win_swarm_actuator.exe` sous Windows et `linux_swarm_actuator` sous Linux. Le smoke core (scénario 21) exige que le dépôt core soit présent : en local via `config.yaml`, en CI via `SWARM_PACK_CORE_PATH`. Le scénario 22 vérifie la persistance, la génération de proposition, et que l'adaptation ne bascule jamais `dry_run` et n'applique aucun confinement. Le stress mesure 10 000 sessions en mémoire et produit `docs/before_after.png`.
+La suite de chaos ne doit jamais arrêter un service réel. Elle couvre 23 scénarios, dont la réhabilitation, le delestage sous contrainte, la chaîne forensique, l'authentification IPC, le fuzzing d'enveloppe, le NAT, le canary, l'escalade L0 à L4, le contrat du lanceur, l'exécution réelle du smoke core, la boucle de retour consultative locale et la revue opérateur de proposition. Le scénario 4 vérifie les services secondaires de l'OS courant (Windows : `SSDPSRV` / `WinRM` / `LanmanServer` ; Linux : `avahi-daemon` / `ssh` / `smbd`). Le scénario 17 détecte `win_swarm_actuator.exe` sous Windows et `linux_swarm_actuator` sous Linux. Le smoke core (scénario 21) exige que le dépôt core soit présent : en local via `config.yaml`, en CI via `SWARM_PACK_CORE_PATH`. Le scénario 22 vérifie la persistance, la génération de proposition, et que l'adaptation ne bascule jamais `dry_run` et n'applique aucun confinement. Le scénario 23 vérifie la revue bilingue, le statut vide ou périmé explicite, et que l'acceptation ou le rejet n'est qu'une note locale. Le stress mesure 10 000 sessions en mémoire et produit `docs/before_after.png`.
 
 ### 12. Critères de sortie de mode observation
 

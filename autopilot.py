@@ -57,13 +57,14 @@ def presentation_pack() -> dict[str, Any]:
                 "and by default watches local daemons in observation "
                 "(dry_run: true) and serves the tracking page at "
                 "http://127.0.0.1:9955. Local user-system feedback refreshes "
-                "advisory adaptation proposals. --enforce, remediation, and "
+                "advisory adaptation proposals. The operator can accept or "
+                "dismiss a proposal as a local note. --enforce, remediation, and "
                 "any WAN cut require an explicit human action."
             ),
             "results": {
                 "claim": "measured results, not a production claim",
                 "default_mode": "observation, dry_run: true",
-                "contract_tests": "22/22 chaos scenarios pass",
+                "contract_tests": "23/23 chaos scenarios pass",
                 "pack_ipc_hmac_p50_ms": 0.0450,
                 "pack_ipc_hmac_p99_ms": 0.1349,
                 "pack_ipc_source": "docs/before_after.png, 16/12/2026",
@@ -87,13 +88,14 @@ def presentation_pack() -> dict[str, Any]:
                 "(dry_run: true) et sert la page de suivi sur "
                 "http://127.0.0.1:9955. Le retour local des systemes "
                 "utilisateurs rafraichit des propositions d'adaptation "
-                "consultatives. --enforce, la remediation et toute "
+                "consultatives. L'operateur peut accepter ou rejeter une "
+                "proposition comme note locale. --enforce, la remediation et toute "
                 "coupure WAN exigent une action humaine explicite."
             ),
             "resultats": {
                 "claim": "resultats mesures, pas un claim de production",
                 "mode_par_defaut": "observation, dry_run: true",
-                "tests_de_contrat": "22/22 scenarios chaos reussis",
+                "tests_de_contrat": "23/23 scenarios chaos reussis",
                 "pack_ipc_hmac_p50_ms": 0.0450,
                 "pack_ipc_hmac_p99_ms": 0.1349,
                 "pack_ipc_source": "docs/before_after.png, 16/12/2026",
@@ -828,12 +830,17 @@ class Superviseur:
         """Rafraichit la proposition locale. N'applique aucun confinement."""
         dry_run = bool((self.config.get("system") or {}).get("dry_run", True))
         instantane = snapshot_feedback_loop(STATE_DIR, dry_run=dry_run, write=True)
+        revue = instantane.get("operator_review") or {}
         ecrire_journal(
             "feedback_proposal_refreshed",
             advisory=True,
             applies_containment=False,
             changes_dry_run=False,
             remark_count=(instantane.get("summary") or {}).get("remark_count", 0),
+            proposal_status=revue.get("proposal_status"),
+            empty=bool(revue.get("empty")),
+            stale=bool(revue.get("stale")),
+            last_decision=((revue.get("last_decision") or {}).get("decision")),
         )
         return instantane
 

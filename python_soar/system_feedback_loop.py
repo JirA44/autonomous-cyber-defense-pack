@@ -6,7 +6,8 @@ This module stays on the host. It never uploads telemetry, never flips
 
 Deux sorties locales dans le repertoire d'etat du pack :
 - ``system_profile.json`` : profil minimal non secret ;
-- ``adaptation_proposal.json`` : proposition consultative.
+- ``adaptation_proposal.json`` : proposition consultative ;
+- ``proposal_operator_notes.jsonl`` : notes locales d'acceptation ou de rejet.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import json
 import os
 import platform
 import socket
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -28,9 +29,13 @@ __all__ = [
 
 PROFILE_FILE = "system_profile.json"
 PROPOSAL_FILE = "adaptation_proposal.json"
+OPERATOR_NOTES_FILE = "proposal_operator_notes.jsonl"
 MAX_REMARKS = 200
 MAX_CONTEXT = 200
 MAX_DESCRIPTION = 2000
+MAX_OPERATOR_NOTE = 500
+STALE_AFTER = timedelta(hours=24)
+DECISIONS_OPERATEUR = ("accept", "dismiss")
 _SECRET_MARKERS = (
     "token",
     "secret",
@@ -177,6 +182,62 @@ def _lire_remarques(journal: Path) -> list[dict[str, Any]]:
     return remarques
 
 
+def _parse_iso(valeur: Any) -> datetime | None:
+    texte = str(valeur or "").strip()
+    if not texte:
+        return None
+    try:
+        instant = datetime.fromisoformat(texte.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if instant.tzinfo is None:
+        return instant.replace(tzinfo=timezone.utc)
+    return instant.astimezone(timezone.utc)
+
+
+def _horodatage_remarque(remarque: dict[str, Any] | None) -> datetime | None:
+    if not remarque:
+        return None
+    brut = remarque.get("timestamp")
+    if isinstance(brut, (int, float)):
+        try:
+            return datetime.fromtimestamp(float(brut), tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    return _parse_iso(brut)
+
+
+def _lire_proposition_persistee(chemin: Path) -> dict[str, Any] | None:
+    if not chemin.is_file():
+        return None
+    try:
+        charge = json.loads(chemin.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return charge if isinstance(charge, dict) else None
+
+
+def _lire_notes_operateur(chemin: Path) -> list[dict[str, Any]]:
+    if not chemin.is_file():
+        return []
+    notes: list[dict[str, Any]] = []
+    try:
+        lignes = chemin.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    for ligne_brute in lignes[-MAX_REMARKS:]:
+        ligne = ligne_brute.strip()
+        if not ligne:
+            continue
+        try:
+            charge = json.loads(ligne)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(charge, dict):
+            notes.append(charge)
+    return notes
+
+
 def _compter_categories(remarques: list[dict[str, Any]]) -> dict[str, int]:
     comptes = {
         "FALSE_POSITIVE": 0,
@@ -207,9 +268,18 @@ def build_adaptation_proposal(
         ),
         "Keep observation mode until a human reviews this proposal.",
     ]
+    notes_fr: list[str] = [
+        (
+            f"Profil d'hote observe : {profile.get('os', 'unknown')} "
+            f"{profile.get('os_release', '')}".strip()
+            + f", machine_label={profile.get('machine_label', '')}."
+        ),
+        "Garder le mode observation jusqu'a relecture humaine de cette proposition.",
+    ]
     candidats: list[dict[str, str]] = []
     vus_candidats: set[tuple[str, str]] = set()
     idees: list[str] = []
+    idees_fr: list[str] = []
     for remarque in remarks:
         categorie = str(remarque.get("category") or "")
         contexte = str(remarque.get("system_context") or "")
@@ -218,14 +288,22 @@ def build_adaptation_proposal(
             notes.append(
                 f"False positive reported on {contexte or 'unspecified context'}: {description}"
             )
+            notes_fr.append(
+                f"Faux positif signale sur {contexte or 'contexte non precise'} : {description}"
+            )
         elif categorie == "SYSTEM_CONFLICT":
             notes.append(
                 f"Local software conflict on {contexte or 'unspecified context'}: {description}"
             )
+            notes_fr.append(
+                f"Conflit logiciel local sur {contexte or 'contexte non precise'} : {description}"
+            )
         elif categorie == "BUG":
             notes.append(f"Functional defect reported: {description}")
+            notes_fr.append(f"Defaut fonctionnel signale : {description}")
         elif categorie == "TUNING_IDEA" and description:
             idees.append(description)
+            idees_fr.append(description)
         processus = remarque.get("whitelisted_process")
         adresse = remarque.get("whitelisted_ip")
         if processus:
@@ -237,6 +315,7 @@ def build_adaptation_proposal(
                         "kind": "process",
                         "value": str(processus).lower(),
                         "reason": "operator false-positive remark",
+                        "reason_fr": "remarque operateur de faux positif",
                     }
                 )
         if adresse:
@@ -248,6 +327,7 @@ def build_adaptation_proposal(
                         "kind": "ip",
                         "value": str(adresse),
                         "reason": "operator false-positive remark",
+                        "reason_fr": "remarque operateur de faux positif",
                     }
                 )
     for processus in exceptions.get("whitelisted_processes") or []:
@@ -259,6 +339,7 @@ def build_adaptation_proposal(
                     "kind": "process",
                     "value": str(processus).lower(),
                     "reason": "already recorded local exception; still advisory here",
+                    "reason_fr": "exception locale deja enregistree ; toujours consultative ici",
                 }
             )
     for adresse in exceptions.get("whitelisted_ips") or []:
@@ -270,19 +351,36 @@ def build_adaptation_proposal(
                     "kind": "ip",
                     "value": str(adresse),
                     "reason": "already recorded local exception; still advisory here",
+                    "reason_fr": "exception locale deja enregistree ; toujours consultative ici",
                 }
             )
     if not remarks:
         notes.append("No operator remark is stored yet. The proposal stays observational.")
+        notes_fr.append(
+            "Aucune remarque operateur n'est encore stockee. La proposition reste observationnelle."
+        )
         idees.append("Submit a local remark on the tracking console to seed adaptation.")
+        idees_fr.append(
+            "Deposer une remarque locale sur la console de suivi pour amorcer l'adaptation."
+        )
     if profile.get("software_contexts"):
+        contextes = ", ".join(str(item) for item in profile["software_contexts"][:8])
         idees.append(
             "Review thresholds against the local software contexts already reported: "
-            + ", ".join(str(item) for item in profile["software_contexts"][:8])
+            + contextes
+            + "."
+        )
+        idees_fr.append(
+            "Relire les seuils au regard des contextes logiciels locaux deja signales : "
+            + contextes
             + "."
         )
     idees.append(
         "Do not treat this proposal as production tuning. Threshold approval stays human."
+    )
+    idees_fr.append(
+        "Ne pas traiter cette proposition comme un reglage de production. "
+        "L'approbation des seuils reste humaine."
     )
     return {
         "generated_at": _utc_now(),
@@ -298,8 +396,10 @@ def build_adaptation_proposal(
         "production_tuning": False,
         "dry_run_observed": bool(dry_run),
         "observation_notes": notes[:24],
+        "observation_notes_fr": notes_fr[:24],
         "exception_candidates": candidats[:32],
         "tuning_ideas": idees[:16],
+        "tuning_ideas_fr": idees_fr[:16],
         "disclaimer_en": (
             "These proposals are advisory. They do not change containment thresholds, "
             "do not activate protection, and are not production tuning."
@@ -337,6 +437,117 @@ def _resume(
     }
 
 
+def evaluer_revue_operateur(
+    *,
+    remarks: list[dict[str, Any]],
+    proposal: dict[str, Any],
+    persisted: dict[str, Any] | None,
+    notes_operateur: list[dict[str, Any]],
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Statut lisible : vide, perime ou courant. N'applique aucune politique."""
+    maintenant = now or datetime.now(timezone.utc)
+    vide = len(remarks) == 0
+    raisons: list[str] = []
+    raisons_fr: list[str] = []
+    persistee = persisted if isinstance(persisted, dict) else None
+    genere_persiste = _parse_iso((persistee or {}).get("generated_at"))
+    derniere = remarks[-1] if remarks else None
+    horodatage_remarque = _horodatage_remarque(derniere)
+    if remarks and persistee is None:
+        raisons.append("persisted proposal is missing while local remarks exist")
+        raisons_fr.append("proposition persistee absente alors que des remarques locales existent")
+    if remarks and persisted is not None and genere_persiste is None:
+        raisons.append("persisted proposal has no readable timestamp")
+        raisons_fr.append("proposition persistee sans horodatage lisible")
+    if genere_persiste is not None and maintenant - genere_persiste > STALE_AFTER:
+        raisons.append("persisted proposal is older than 24 hours")
+        raisons_fr.append("proposition persistee plus vieille que 24 heures")
+    if (
+        genere_persiste is not None
+        and horodatage_remarque is not None
+        and horodatage_remarque > genere_persiste
+    ):
+        raisons.append("a local remark is newer than the persisted proposal")
+        raisons_fr.append("une remarque locale est plus recente que la proposition persistee")
+    perime = bool(raisons) and not vide
+    if vide:
+        statut = "empty"
+        statut_en = (
+            "Empty proposal: no operator remark is stored yet. "
+            "The live view stays observational."
+        )
+        statut_fr = (
+            "Proposition vide : aucune remarque operateur n'est encore stockee. "
+            "La vue courante reste observationnelle."
+        )
+    elif perime:
+        statut = "stale"
+        statut_en = "Stale proposal: " + "; ".join(raisons) + "."
+        statut_fr = "Proposition perimee : " + " ; ".join(raisons_fr) + "."
+    else:
+        statut = "current"
+        statut_en = "Current advisory proposal. Human review stays required."
+        statut_fr = "Proposition consultative a jour. La relecture humaine reste obligatoire."
+    derniere_note = notes_operateur[-1] if notes_operateur else None
+    candidats_lisibles_en = [
+        f"{item.get('kind', 'item')}: {item.get('value', '')} ({item.get('reason', '')})"
+        for item in (proposal.get("exception_candidates") or [])
+    ]
+    candidats_lisibles_fr = [
+        (
+            f"{item.get('kind', 'item')} : {item.get('value', '')} "
+            f"({item.get('reason_fr') or item.get('reason', '')})"
+        )
+        for item in (proposal.get("exception_candidates") or [])
+    ]
+    return {
+        "proposal_status": statut,
+        "empty": vide,
+        "stale": perime,
+        "stale_reasons": raisons,
+        "stale_reasons_fr": raisons_fr,
+        "status_en": statut_en,
+        "status_fr": statut_fr,
+        "persisted_generated_at": (persistee or {}).get("generated_at"),
+        "live_generated_at": proposal.get("generated_at"),
+        "last_decision": derniere_note,
+        "accept_applies_containment": False,
+        "dismiss_applies_containment": False,
+        "changes_dry_run": False,
+        "human_approval_required": True,
+        "readable": {
+            "language_order": ["en", "fr"],
+            "en": {
+                "heading": "Latest advisory proposal",
+                "status": statut_en,
+                "observation_notes": list(proposal.get("observation_notes") or []),
+                "exception_candidates": candidats_lisibles_en,
+                "tuning_ideas": list(proposal.get("tuning_ideas") or []),
+                "disclaimer": proposal.get("disclaimer_en"),
+                "review_help": (
+                    "Accept or dismiss records a local note only. "
+                    "It does not change dry_run, thresholds, or containment."
+                ),
+            },
+            "fr": {
+                "heading": "Derniere proposition consultative",
+                "status": statut_fr,
+                "observation_notes": list(proposal.get("observation_notes_fr") or []),
+                "exception_candidates": candidats_lisibles_fr,
+                "tuning_ideas": list(
+                    proposal.get("tuning_ideas_fr") or proposal.get("tuning_ideas") or []
+                ),
+                "disclaimer": proposal.get("disclaimer_fr"),
+                "review_help": (
+                    "Accepter ou rejeter enregistre seulement une note locale. "
+                    "Cela ne change ni dry_run, ni les seuils, ni le confinement."
+                ),
+            },
+        },
+    }
+
+
 class LocalFeedbackLoop:
     """Boucle locale : collecte, persistance, proposition consultative."""
 
@@ -347,6 +558,7 @@ class LocalFeedbackLoop:
         self.exceptions_file = self.base_dir / "local_exceptions.json"
         self.profile_path = self.base_dir / PROFILE_FILE
         self.proposal_path = self.base_dir / PROPOSAL_FILE
+        self.operator_notes_path = self.base_dir / OPERATOR_NOTES_FILE
 
     def snapshot(self, *, write: bool = False) -> dict[str, Any]:
         """Lit le feedback local et produit un resume. N'active jamais la protection."""
@@ -363,6 +575,18 @@ class LocalFeedbackLoop:
             self.base_dir.mkdir(parents=True, exist_ok=True)
             _ecrire_json_atomique(self.profile_path, profile)
             _ecrire_json_atomique(self.proposal_path, proposal)
+        persistee = proposal if write else _lire_proposition_persistee(self.proposal_path)
+        notes_operateur = _lire_notes_operateur(self.operator_notes_path)
+        revue = evaluer_revue_operateur(
+            remarks=remarks,
+            proposal=proposal,
+            persisted=persistee,
+            notes_operateur=notes_operateur,
+        )
+        resume = _resume(remarks, exceptions, profile, proposal)
+        resume["proposal_status"] = revue["proposal_status"]
+        resume["empty"] = revue["empty"]
+        resume["stale"] = revue["stale"]
         return {
             "enabled": True,
             "local_only": True,
@@ -379,10 +603,12 @@ class LocalFeedbackLoop:
             "state_dir": str(self.base_dir),
             "profile_path": str(self.profile_path),
             "proposal_path": str(self.proposal_path),
+            "operator_notes_path": str(self.operator_notes_path),
             "feedback_log": str(self.feedback_log),
             "exceptions_path": str(self.exceptions_file),
-            "summary": _resume(remarks, exceptions, profile, proposal),
+            "summary": resume,
             "proposal": proposal,
+            "operator_review": revue,
             "refreshed_at": _utc_now(),
             "persisted": bool(write or self.proposal_path.is_file()),
         }
@@ -390,6 +616,31 @@ class LocalFeedbackLoop:
     def refresh(self) -> dict[str, Any]:
         """Persiste le profil et la proposition. Ne change pas dry_run."""
         return self.snapshot(write=True)
+
+    def record_operator_decision(self, decision: str, note: str = "") -> dict[str, Any]:
+        """Enregistre acceptation ou rejet comme note locale. N'applique rien."""
+        choix = str(decision or "").strip().lower()
+        if choix not in DECISIONS_OPERATEUR:
+            raise ValueError("operator decision refused")
+        instantane = self.snapshot(write=False)
+        entree = {
+            "timestamp": _utc_now(),
+            "decision": choix,
+            "note": _texte_sans_secret(note, MAX_OPERATOR_NOTE),
+            "proposal_generated_at": (instantane.get("proposal") or {}).get("generated_at"),
+            "proposal_status": (instantane.get("operator_review") or {}).get("proposal_status"),
+            "advisory": True,
+            "local_only": True,
+            "applies_containment": False,
+            "changes_dry_run": False,
+            "applies_exceptions": False,
+            "enables_enforce": False,
+            "human_approval_required": True,
+        }
+        self.base_dir.mkdir(parents=True, exist_ok=True)
+        with self.operator_notes_path.open("a", encoding="utf-8") as flux:
+            flux.write(json.dumps(entree, ensure_ascii=False) + "\n")
+        return self.snapshot(write=False)
 
 
 def snapshot_feedback_loop(

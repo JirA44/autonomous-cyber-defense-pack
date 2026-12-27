@@ -603,7 +603,7 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     pos_fr = readme.find("## Français")
     assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
     assert pos_en < pos_fr, "README: le francais precede l'anglais"
-    assert "0.1.7" in readme
+    assert "0.1.8" in readme
     assert "http://127.0.0.1:9955" in readme
     assert "Autonomous Cyber Defense - Local Offline Console" in readme
     assert "Console locale hors-ligne" in readme
@@ -621,7 +621,7 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert "dry_run: true" in presentation["en"]["how_it_works"]
     assert presentation["en"]["results"]["end_to_end_real_traffic_latency"] == "not measured"
     assert presentation["en"]["results"]["production_qualification"] == "not qualified"
-    assert presentation["en"]["results"]["contract_tests"].startswith("22/22")
+    assert presentation["en"]["results"]["contract_tests"].startswith("23/23")
     assert next(iter(charge.keys())) == "presentation"
     for relatif in (
         "docs/GUIDE_OPERATIONNEL.md",
@@ -906,11 +906,157 @@ def test_22_feedback_adaptation_loop(tmp: Path = TMP_PAR_DEFAUT) -> None:
         sonde.close()
 
 
+@scenario(23, "Revue operateur : proposition lisible, note locale, dry_run inchange")
+def test_23_operator_proposal_review(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_proposal_review"
+    dossier.mkdir(parents=True, exist_ok=True)
+    for nom in (
+        "feedback_audit.jsonl",
+        "local_exceptions.json",
+        "system_profile.json",
+        "adaptation_proposal.json",
+        "proposal_operator_notes.jsonl",
+        "manual_override.cmd",
+    ):
+        cible = dossier / nom
+        if cible.exists():
+            cible.unlink()
+    config_avant = autopilot.charger_config()
+    assert config_avant["system"]["dry_run"] is True
+    assert (config_avant.get("siem_telemetry") or {}).get("enabled") is False
+    boucle = LocalFeedbackLoop(dossier, dry_run=True)
+    vide = boucle.snapshot(write=False)
+    revue_vide = vide.get("operator_review") or {}
+    assert revue_vide.get("empty") is True, "proposition vide non explicite"
+    assert revue_vide.get("proposal_status") == "empty"
+    assert "Empty proposal" in str(revue_vide.get("status_en") or "")
+    assert "Proposition vide" in str(revue_vide.get("status_fr") or "")
+    assert (revue_vide.get("readable") or {}).get("language_order") == ["en", "fr"]
+    systeme = DefenseFeedbackSystem(dossier)
+    systeme.submit_critique(
+        category="TUNING_IDEA",
+        system_context="Windows 11 local observation host",
+        description="Keep observation and review the advisory proposal.",
+    )
+    stale_proposal = {
+        "generated_at": "2026-12-20T00:00:00+00:00",
+        "advisory": True,
+        "observation_notes": ["old"],
+        "exception_candidates": [],
+        "tuning_ideas": ["old"],
+    }
+    (dossier / "adaptation_proposal.json").write_text(
+        json.dumps(stale_proposal), encoding="utf-8"
+    )
+    perime = boucle.snapshot(write=False)
+    revue_perime = perime.get("operator_review") or {}
+    assert revue_perime.get("stale") is True, "proposition perimee non explicite"
+    assert revue_perime.get("proposal_status") == "stale"
+    assert "Stale proposal" in str(revue_perime.get("status_en") or "")
+    assert "Proposition perimee" in str(revue_perime.get("status_fr") or "")
+    instantane = boucle.refresh()
+    revue = instantane.get("operator_review") or {}
+    lisible = revue.get("readable") or {}
+    assert lisible.get("language_order") == ["en", "fr"]
+    assert (lisible.get("en") or {}).get("observation_notes"), "notes anglaises absentes"
+    assert (lisible.get("fr") or {}).get("observation_notes"), "notes francaises absentes"
+    exceptions_avant = json.loads((dossier / "local_exceptions.json").read_text(encoding="utf-8"))
+    apres_accept = boucle.record_operator_decision("accept", "local review only")
+    notes = (dossier / "proposal_operator_notes.jsonl").read_text(encoding="utf-8")
+    assert "accept" in notes, "acceptation non journalisee"
+    assert apres_accept["changes_dry_run"] is False
+    assert apres_accept["applies_containment"] is False
+    assert (apres_accept.get("operator_review") or {}).get("last_decision", {}).get("decision") == (
+        "accept"
+    )
+    exceptions_apres = json.loads((dossier / "local_exceptions.json").read_text(encoding="utf-8"))
+    assert exceptions_apres == exceptions_avant, "la revue a applique une exception"
+    assert not (dossier / "manual_override.cmd").exists(), "la revue a ecrit une commande"
+    try:
+        boucle.record_operator_decision("enforce")
+        raise AssertionError("decision d'enforcement acceptee")
+    except ValueError:
+        pass
+    os.environ["SWARM_PACK_STATE_DIR"] = str(dossier)
+    try:
+        import importlib
+
+        import local_web_dashboard
+
+        importlib.reload(local_web_dashboard)
+        serveur = local_web_dashboard.build_server(port=19957)
+        import threading
+        import urllib.error
+        import urllib.request
+
+        thread = threading.Thread(target=serveur.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:19957/", timeout=5) as page:
+                html = page.read().decode("utf-8")
+            anglais = html.find("Record acceptance as a local note")
+            francais = html.find("Enregistrer l'acceptation comme note locale")
+            assert anglais != -1 and francais != -1, "revue console sans textes bilingues"
+            assert anglais < francais, "le francais precede l'anglais sur la revue"
+            assert "Dismiss as a local note" in html
+            assert "Rejeter comme note locale" in html
+            assert "Empty proposal" in html or "proposal_status_en" in html
+            requete = urllib.request.Request(
+                "http://127.0.0.1:19957/api/proposal-review",
+                data=json.dumps({"decision": "dismiss"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                urllib.request.urlopen(requete, timeout=5)
+                raise AssertionError("revue sans jeton CSRF acceptee")
+            except urllib.error.HTTPError as erreur:
+                assert erreur.code == 403, f"code inattendu : {erreur.code}"
+            requete = urllib.request.Request(
+                "http://127.0.0.1:19957/api/proposal-review",
+                data=json.dumps({"decision": "dismiss", "note": "console note"}).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-CSRF-Token": local_web_dashboard.JETON_CSRF,
+                    "Host": "127.0.0.1:19957",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(requete, timeout=5) as reponse:
+                assert reponse.status == 200
+                charge = json.loads(reponse.read().decode("utf-8"))
+            assert charge.get("changes_dry_run") is False
+            assert charge.get("applies_containment") is False
+            with urllib.request.urlopen("http://127.0.0.1:19957/api/status", timeout=5) as statut:
+                etat = json.loads(statut.read().decode("utf-8"))
+            revue_http = (etat.get("feedback_loop") or {}).get("operator_review") or {}
+            assert (revue_http.get("last_decision") or {}).get("decision") == "dismiss"
+            assert etat.get("dry_run", True) is True
+        finally:
+            serveur.shutdown()
+            serveur.server_close()
+    finally:
+        os.environ.pop("SWARM_PACK_STATE_DIR", None)
+    superviseur = autopilot.Superviseur({"system": {"dry_run": True}})
+    with patch.object(autopilot, "STATE_DIR", dossier), patch.object(
+        autopilot, "LOG_PATH", dossier / "autopilot.jsonl"
+    ):
+        cycle = superviseur.cycle_feedback_adaptation()
+    assert cycle["changes_dry_run"] is False
+    assert (cycle.get("operator_review") or {}).get("proposal_status") in {
+        "current",
+        "stale",
+        "empty",
+    }
+    config_apres = autopilot.charger_config()
+    assert config_apres["system"]["dry_run"] is True, "config.yaml dry_run a change"
+
+
 def main() -> int:
     print("=" * 74)
     print("  SWARM DEFENSE - SUITE DE SCENARIOS ADVERSES")
     print("=" * 74)
-    for numero in range(1, 23):
+    for numero in range(1, 24):
         globals()[f"test_{numero:02d}_" + _suffixe(numero)]()
     print("-" * 74)
     reussis = sum(1 for _, ok, _ in RESULTATS if ok)
@@ -945,6 +1091,7 @@ def _suffixe(numero: int) -> str:
         20: "lanceur_import_module",
         21: "smoke_core_executable",
         22: "feedback_adaptation_loop",
+        23: "operator_proposal_review",
     }
     return noms[numero]
 

@@ -103,6 +103,11 @@ HTML_PAGE = """<!DOCTYPE html>
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   pre { background: #010409; padding: 12px; border-radius: 6px; overflow-x: auto; max-height: 220px; }
   .warn { color: #d29922; font-size: 13px; }
+  .status-empty, .status-stale { color: #d29922; font-weight: bold; }
+  .status-current { color: #3fb950; font-weight: bold; }
+  ul.proposal { margin: 8px 0 12px 18px; padding: 0; }
+  .btn-note { background: #1f6feb; color: white; margin-top: 8px; }
+  .btn-dismiss { background: #6e7681; color: white; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -115,13 +120,13 @@ HTML_PAGE = """<!DOCTYPE html>
     <h2>How it works</h2>
     <p>This console stays on 127.0.0.1. Observation is the default. Local remarks feed an advisory adaptation proposal. Actions below are recorded; the agent executes them. --enforce, remediation, and any WAN cut require an explicit human action.</p>
     <h2>Results</h2>
-    <p>Measured: chaos 22/22; pack IPC HMAC p50 0.0450 ms, p99 0.1349 ms; core T3 synthetic false positives 0.004325% (1/23119), detection 81.667637% (35064/42935). End-to-end real-traffic latency: not measured. Production: not qualified.</p>
+    <p>Measured: chaos 23/23; pack IPC HMAC p50 0.0450 ms, p99 0.1349 ms; core T3 synthetic false positives 0.004325% (1/23119), detection 81.667637% (35064/42935). End-to-end real-traffic latency: not measured. Production: not qualified.</p>
     <h2>À quoi ça sert</h2>
     <p>Superviseur local de quatre outils de cyberdéfense déjà existants. Un seul endroit pour voir le plan, démarrer l'observation, garder un journal forensique, et laisser le confinement derrière une décision humaine. Ce n'est pas un bouclier de production.</p>
     <h2>Comment ça marche</h2>
     <p>Cette console reste sur 127.0.0.1. L'observation est le défaut. Les remarques locales alimentent une proposition d'adaptation consultative. Les actions ci-dessous sont enregistrées ; l'agent les exécute. --enforce, la remédiation et toute coupure WAN exigent une action humaine explicite.</p>
     <h2>Résultats</h2>
-    <p>Mesuré : chaos 22/22 ; IPC HMAC du pack p50 0,0450 ms, p99 0,1349 ms ; T3 core synthétique faux positifs 0,004325 % (1/23 119), détection 81,667637 % (35 064/42 935). Latence trafic réel : non mesurée. Production : non qualifié.</p>
+    <p>Mesuré : chaos 23/23 ; IPC HMAC du pack p50 0,0450 ms, p99 0,1349 ms ; T3 core synthétique faux positifs 0,004325 % (1/23 119), détection 81,667637 % (35 064/42 935). Latence trafic réel : non mesurée. Production : non qualifié.</p>
   </div>
   <p class="warn">Observation mode by default. The actions below are recorded and executed by the agent, never directly by the page.</p>
   <p class="warn">Mode observation par defaut. Les actions ci-dessous sont enregistrees et executees par l'agent, jamais directement par la page.</p>
@@ -187,6 +192,35 @@ En attente de telemetrie...</pre>
     <p>Dernier retour local et adaptation consultative</p>
     <p class="warn">Proposals stay local. They do not change containment thresholds and do not activate protection.</p>
     <p class="warn">Les propositions restent locales. Elles ne changent pas les seuils de confinement et n'activent pas la protection.</p>
+    <p id="proposal_status_en" class="status-empty">Waiting for proposal status...</p>
+    <p id="proposal_status_fr">En attente du statut de proposition...</p>
+    <h4>Latest advisory proposal</h4>
+    <p>Derniere proposition consultative</p>
+    <p>Observation notes</p>
+    <p>Notes d'observation</p>
+    <ul class="proposal" id="proposal_notes_en"></ul>
+    <ul class="proposal" id="proposal_notes_fr"></ul>
+    <p>Exception candidates (advisory, not applied)</p>
+    <p>Candidats d'exception (consultatifs, non appliques)</p>
+    <ul class="proposal" id="proposal_candidates_en"></ul>
+    <ul class="proposal" id="proposal_candidates_fr"></ul>
+    <p>Tuning ideas</p>
+    <p>Idees de reglage</p>
+    <ul class="proposal" id="proposal_ideas_en"></ul>
+    <ul class="proposal" id="proposal_ideas_fr"></ul>
+    <p id="proposal_disclaimer_en"></p>
+    <p id="proposal_disclaimer_fr"></p>
+    <p id="proposal_last_decision">No local accept or dismiss note yet. / Aucune note locale d'acceptation ou de rejet pour l'instant.</p>
+    <label for="proposal_note">Optional local review note</label>
+    <div>Note locale de relecture (optionnelle)</div>
+    <input id="proposal_note" type="text" maxlength="500" placeholder="Local note only / Note locale seulement">
+    <button class="btn-note" onclick="reviewProposal('accept')">Record acceptance as a local note</button>
+    <div>Enregistrer l'acceptation comme note locale</div>
+    <button class="btn-dismiss" onclick="reviewProposal('dismiss')">Dismiss as a local note</button>
+    <div>Rejeter comme note locale</div>
+    <p class="warn">Accept or dismiss never changes dry_run and never applies containment.</p>
+    <p class="warn">Accepter ou rejeter ne change jamais dry_run et n'applique jamais le confinement.</p>
+    <span id="proposal_review_status" style="margin-left:10px; color:#3fb950;"></span>
     <pre id="feedback_loop">Waiting for local feedback...
 En attente du retour local...</pre>
   </div>
@@ -209,17 +243,57 @@ async function refresh() {
   const loop = data.feedback_loop || {};
   const summary = loop.summary || {};
   const proposal = loop.proposal || {};
+  const review = loop.operator_review || {};
+  const readable = review.readable || {};
+  const anglais = readable.en || {};
+  const francais = readable.fr || {};
+  const statut = review.proposal_status || 'empty';
+  const statutEn = document.getElementById('proposal_status_en');
+  statutEn.textContent = review.status_en || anglais.status || 'Empty proposal: no operator remark is stored yet.';
+  statutEn.className = statut === 'current' ? 'status-current' : (statut === 'stale' ? 'status-stale' : 'status-empty');
+  document.getElementById('proposal_status_fr').textContent = review.status_fr || francais.status || 'Proposition vide : aucune remarque operateur n est encore stockee.';
+  fillList('proposal_notes_en', anglais.observation_notes || proposal.observation_notes || []);
+  fillList('proposal_notes_fr', francais.observation_notes || proposal.observation_notes_fr || []);
+  fillList('proposal_candidates_en', anglais.exception_candidates || []);
+  fillList('proposal_candidates_fr', francais.exception_candidates || []);
+  fillList('proposal_ideas_en', anglais.tuning_ideas || proposal.tuning_ideas || []);
+  fillList('proposal_ideas_fr', francais.tuning_ideas || proposal.tuning_ideas_fr || []);
+  document.getElementById('proposal_disclaimer_en').textContent = anglais.disclaimer || proposal.disclaimer_en || '';
+  document.getElementById('proposal_disclaimer_fr').textContent = francais.disclaimer || proposal.disclaimer_fr || '';
+  const derniere = review.last_decision || null;
+  document.getElementById('proposal_last_decision').textContent = derniere
+    ? ('Last local note: ' + (derniere.decision || '') + ' at ' + (derniere.timestamp || '') + '. / Derniere note locale : ' + (derniere.decision || '') + ' a ' + (derniere.timestamp || '') + '.')
+    : 'No local accept or dismiss note yet. / Aucune note locale d acceptation ou de rejet pour l instant.';
   document.getElementById('feedback_loop').textContent = JSON.stringify({
     remark_count: summary.remark_count || 0,
     latest_remark: summary.latest_remark || null,
     profile: summary.profile || {},
+    proposal_status: statut,
+    empty: !!review.empty,
+    stale: !!review.stale,
     observation_notes: proposal.observation_notes || [],
+    observation_notes_fr: proposal.observation_notes_fr || [],
     exception_candidates: proposal.exception_candidates || [],
     tuning_ideas: proposal.tuning_ideas || [],
+    last_decision: derniere,
     advisory: true,
     applies_containment: false,
     changes_dry_run: false
   }, null, 2);
+}
+function fillList(id, items) {
+  const el = document.getElementById(id);
+  el.replaceChildren();
+  (items || []).forEach(item => {
+    const li = document.createElement('li');
+    li.textContent = String(item);
+    el.appendChild(li);
+  });
+  if (!el.childNodes.length) {
+    const li = document.createElement('li');
+    li.textContent = '(none) / (aucun)';
+    el.appendChild(li);
+  }
 }
 async function sendCmd(action) {
   const res = await fetch('/api/action', {
@@ -248,6 +322,25 @@ async function sendFeedback() {
     refresh();
   }
   setTimeout(() => { document.getElementById('fb_status').textContent = ''; }, 4000);
+}
+async function reviewProposal(decision) {
+  const payload = {
+    decision: decision,
+    note: document.getElementById('proposal_note').value.trim()
+  };
+  const res = await fetch('/api/proposal-review', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': JETON},
+    body: JSON.stringify(payload)
+  });
+  document.getElementById('proposal_review_status').textContent = res.ok
+    ? 'Local note saved. Observation unchanged. / Note locale enregistree. Observation inchangee.'
+    : 'Failed / Echec (' + res.status + ')';
+  if (res.ok) {
+    document.getElementById('proposal_note').value = '';
+    refresh();
+  }
+  setTimeout(() => { document.getElementById('proposal_review_status').textContent = ''; }, 4000);
 }
 setInterval(refresh, 1000);
 refresh();
@@ -362,6 +455,21 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
                 whitelisted_process=corps.get("whitelisted_process"),
             )
             instantane = BOUCLE_FEEDBACK.refresh()
+            self._repondre(
+                200,
+                json.dumps(instantane, default=str).encode("utf-8"),
+                "application/json",
+            )
+            return
+        if route == "/api/proposal-review":
+            try:
+                instantane = BOUCLE_FEEDBACK.record_operator_decision(
+                    str(corps.get("decision", "")),
+                    str(corps.get("note", "")),
+                )
+            except ValueError:
+                self._repondre(400, b"Decision refusee")
+                return
             self._repondre(
                 200,
                 json.dumps(instantane, default=str).encode("utf-8"),
