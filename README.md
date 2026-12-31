@@ -10,7 +10,7 @@ This pack is a local supervisor for four existing cyberdefense tools. It is for 
 
 ### How it works
 
-`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local user-system remarks, false-positive exceptions, and a minimal host profile feed an advisory adaptation proposal. The supervisor refreshes that proposal on each observation cycle. The tracking console shows the proposal in English then French, marks an empty or stale proposal explicitly, and lets the operator accept or dismiss it as a local note. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
+`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local user-system remarks, false-positive exceptions, and a minimal host profile feed an advisory adaptation proposal. The supervisor refreshes that proposal on each observation cycle. The tracking console shows operator status, the local journal, the next safe action, and the proposal in English then French, marks an empty or stale proposal explicitly, and lets the operator accept or dismiss it as a local note. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
 
 ### Results
 
@@ -19,7 +19,7 @@ These are measured results, not a production claim.
 | Result | Value | Source |
 |---|---|---|
 | Default mode | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Contract tests | 23/23 chaos scenarios pass | `python tests\chaos_test_suite.py` |
+| Contract tests | 24/24 chaos scenarios pass | `python tests\chaos_test_suite.py` |
 | Pack IPC latency, HMAC | p50 `0.0450 ms`, p99 `0.1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Core T3 false positives, synthetic traffic | `0.004325%` (`1/23,119` human sessions) | `isp-ai-swarm-defense/results/results.json` |
 | Core T3 detection, synthetic traffic | `81.667637%` (`35,064/42,935` attacker sessions) | `isp-ai-swarm-defense/results/results.json` |
@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 > **Compress defense response to milliseconds. Dilate attacker time into hours.**
 
-Version **0.1.8** — local orchestration, observation mode by default.
+Version **0.1.9** — local orchestration, observation mode by default.
 
 This pack assembles four public JirA44 components without merging them into a monolith:
 
@@ -50,7 +50,7 @@ python autopilot.py --once
 python autopilot.py
 ```
 
-- `--check-only` prints only the JSON plan; no repository, process, or secret is created. The plan opens with what the pack is for, how it works, and the measured results, then the public pack URL, whether `tools/recalibrate.py` is present in the core repository, the default tracking page `http://127.0.0.1:9955`, and the local feedback summary with the latest advisory proposal. It does not start the console or open a browser.
+- `--check-only` prints only the JSON plan; no repository, process, or secret is created. The plan opens with what the pack is for, how it works, and the measured results, then the public pack URL, whether `tools/recalibrate.py` is present in the core repository, the default tracking page `http://127.0.0.1:9955`, the local feedback summary with the latest advisory proposal, the next safe action, and a journal tail. It does not start the console or open a browser.
 - `--once` starts the local daemons that are present in observation mode, then stops them cleanly.
 - with no option, `autopilot.py` stays in observation (`dry_run: true`) and opens the default tracking page `http://127.0.0.1:9955`. Use `--no-browser` to serve the page without opening a browser.
 
@@ -95,7 +95,7 @@ Active mode is never enabled silently. `--enforce` requires an explicit action a
 | `python autopilot.py` | Supervision loop, `dry_run: true` by default |
 | `python autopilot.py --enforce` | Active mode; laboratory and human validation only |
 | `python pack_selftest.py` | Checks the launcher contract (repository import) |
-| `python tests\chaos_test_suite.py` | 23 contractual adversarial scenarios, no real system action |
+| `python tests\chaos_test_suite.py` | 24 contractual adversarial scenarios, no real system action |
 | `python tests\stress_and_visual_report.py` | 10,000 in-memory sessions and a measured PNG |
 | `python -m ruff check .` | Pack lint (`ruff.toml` included) |
 
@@ -149,7 +149,7 @@ GitHub CI clones the four public components into `companions/` (pinned SHAs) and
 | `config.yaml` | Security invariants and component parameters |
 | `install_and_run.ps1` / `install_and_run.sh` | Guided Windows / Linux installation |
 | `ruff.toml` | Lint rules shared by CI and contributors |
-| `tests/chaos_test_suite.py` | 23 adversarial scenarios (including NAT, canary, escalation, IPC fuzzing, local feedback, operator review) |
+| `tests/chaos_test_suite.py` | 24 adversarial scenarios (including NAT, canary, escalation, IPC fuzzing, local feedback, operator review, console workflow) |
 | `tests/stress_and_visual_report.py` | Latency measurement and before/after PNG |
 | `docs/` | Operational guide, runbook, executive summary, measured image |
 
@@ -176,11 +176,11 @@ The pack keeps a local return path from the operator's system. It stores operato
 
 From that local record the pack writes an advisory proposal: observation notes, exception candidates, and tuning ideas. Continuous means the supervisor refreshes the proposal on its observation cycle. It does not auto-apply enforcement. A human still approves thresholds and any active mode. The proposal is not production tuning.
 
-The tracking console at `http://127.0.0.1:9955` shows the latest proposal in English then French. An empty or stale proposal is marked explicitly. The operator can accept or dismiss the proposal as a local note in `proposal_operator_notes.jsonl`. That note does not change `dry_run`, does not apply exception candidates, and does not activate protection. `python autopilot.py --check-only` includes the same snapshot and starts no daemon.
+The tracking console at `http://127.0.0.1:9955` shows operator status, the local supervisor journal, the next safe action, and the latest proposal in English then French. An empty or stale proposal is marked explicitly. Saving a remark records a local note; a typed process or IP is stored only in the local exceptions file and does not apply containment. The operator can accept or dismiss the proposal as a local note in `proposal_operator_notes.jsonl`. That note does not change `dry_run`, does not apply exception candidates, and does not activate protection. `python autopilot.py --check-only` includes the same snapshot, the next safe action, and a journal tail, and starts no daemon.
 
 ### Honest limits
 
-- **Shadow Mode by default.** `0.1.8` does not claim to be a production-qualified version.
+- **Shadow Mode by default.** `0.1.9` does not claim to be a production-qualified version.
 - Local feedback proposals are not production tuning. They do not change containment thresholds and do not activate protection.
 - Engine thresholds are calibrated on synthetic traffic. Shadow calibration on the operator's traffic is mandatory before any activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` is absent from the inspected clone. If the calibrator stays absent, the supervisor logs a clean degradation and launches no substitute recalibrator.
@@ -212,7 +212,7 @@ Ce pack est un superviseur local de quatre outils de cyberdéfense déjà exista
 
 ### Comment ça marche
 
-`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Les remarques locales, les exceptions de faux positifs et un profil d'hôte minimal alimentent une proposition d'adaptation consultative. Le superviseur rafraîchit cette proposition à chaque cycle d'observation. La console de suivi affiche la proposition en anglais puis en français, signale explicitement une proposition vide ou périmée, et permet à l'opérateur de l'accepter ou de la rejeter comme note locale. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
+`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Les remarques locales, les exceptions de faux positifs et un profil d'hôte minimal alimentent une proposition d'adaptation consultative. Le superviseur rafraîchit cette proposition à chaque cycle d'observation. La console de suivi affiche le statut opérateur, le journal local, la prochaine action sûre et la proposition en anglais puis en français, signale explicitement une proposition vide ou périmée, et permet à l'opérateur de l'accepter ou de la rejeter comme note locale. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
 
 ### Résultats
 
@@ -221,7 +221,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 | Résultat | Valeur | Source |
 |---|---|---|
 | Mode par défaut | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Tests de contrat | 23/23 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
+| Tests de contrat | 24/24 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
 | Latence IPC du pack, HMAC | p50 `0,0450 ms`, p99 `0,1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Faux positifs T3 du core, trafic synthétique | `0,004325 %` (`1/23 119` sessions humaines) | `isp-ai-swarm-defense/results/results.json` |
 | Détection T3 du core, trafic synthétique | `81,667637 %` (`35 064/42 935` sessions attaquantes) | `isp-ai-swarm-defense/results/results.json` |
@@ -230,7 +230,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 > **Comprimer le temps de defense en millisecondes. Dilater le temps d'attaque en heures.**
 
-Version **0.1.8** — orchestration locale, mode observation par défaut.
+Version **0.1.9** — orchestration locale, mode observation par défaut.
 
 Dépôt public : [`https://github.com/JirA44/autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack)
 
@@ -254,7 +254,7 @@ python autopilot.py --once
 python autopilot.py
 ```
 
-- `--check-only` affiche uniquement le plan JSON ; aucun dépôt, processus ou secret n'est créé. Le plan s'ouvre sur l'utilité, le fonctionnement et les résultats mesurés, puis l'URL publique du pack, indique si `tools/recalibrate.py` est présent dans le dépôt core, annonce la page de suivi par défaut `http://127.0.0.1:9955`, et inclut le résumé de retour local ainsi que la dernière proposition consultative. Il ne démarre pas la console et n'ouvre pas de navigateur.
+- `--check-only` affiche uniquement le plan JSON ; aucun dépôt, processus ou secret n'est créé. Le plan s'ouvre sur l'utilité, le fonctionnement et les résultats mesurés, puis l'URL publique du pack, indique si `tools/recalibrate.py` est présent dans le dépôt core, annonce la page de suivi par défaut `http://127.0.0.1:9955`, et inclut le résumé de retour local, la dernière proposition consultative, la prochaine action sûre et un extrait du journal. Il ne démarre pas la console et n'ouvre pas de navigateur.
 - `--once` démarre les daemons locaux présents en mode observation, puis les arrête proprement.
 - sans option, `autopilot.py` reste en observation (`dry_run: true`) et ouvre la page de suivi par défaut `http://127.0.0.1:9955`. `--no-browser` sert la page sans ouvrir de navigateur.
 
@@ -299,7 +299,7 @@ Le mode actif n'est jamais activé silencieusement. `--enforce` demande une acti
 | `python autopilot.py` | Boucle de supervision, `dry_run: true` par défaut |
 | `python autopilot.py --enforce` | Mode actif ; laboratoire et validation humaine uniquement |
 | `python pack_selftest.py` | Vérifie le contrat du lanceur (import d'un dépôt) |
-| `python tests\chaos_test_suite.py` | 23 scénarios adverses contractuels, sans action système réelle |
+| `python tests\chaos_test_suite.py` | 24 scénarios adverses contractuels, sans action système réelle |
 | `python tests\stress_and_visual_report.py` | 10 000 sessions en mémoire et PNG mesuré |
 | `python -m ruff check .` | Lint du pack (`ruff.toml` inclus) |
 
@@ -353,7 +353,7 @@ La CI GitHub clone les quatre briques publiques dans `companions/` (SHA épingl�
 | `config.yaml` | Invariants de sécurité et paramètres des briques |
 | `install_and_run.ps1` / `install_and_run.sh` | Installation guidée Windows / Linux |
 | `ruff.toml` | Règles de lint partagées par la CI et les contributeurs |
-| `tests/chaos_test_suite.py` | 23 scénarios adverses (dont NAT, canary, escalade, fuzzing IPC, retour local, revue opérateur) |
+| `tests/chaos_test_suite.py` | 24 scénarios adverses (dont NAT, canary, escalade, fuzzing IPC, retour local, revue opérateur, flux console) |
 | `tests/stress_and_visual_report.py` | Mesure de latence et PNG avant/après |
 | `docs/` | Guide opérationnel, runbook, synthèse RSSI, image mesurée |
 
@@ -380,11 +380,11 @@ Le pack conserve un retour local depuis le système de l'opérateur. Il enregist
 
 À partir de cet enregistrement local, le pack écrit une proposition consultative : notes d'observation, candidats d'exception et idées de réglage. Continu signifie que le superviseur rafraîchit la proposition à chaque cycle d'observation. Il n'applique pas l'enforcement tout seul. Un humain valide encore les seuils et tout mode actif. La proposition n'est pas un réglage de production.
 
-La console de suivi sur `http://127.0.0.1:9955` affiche la dernière proposition en anglais puis en français. Une proposition vide ou périmée est signalée explicitement. L'opérateur peut accepter ou rejeter la proposition comme note locale dans `proposal_operator_notes.jsonl`. Cette note ne change pas `dry_run`, n'applique pas les candidats d'exception et n'active pas la protection. `python autopilot.py --check-only` inclut le même instantané et ne démarre aucun daemon.
+La console de suivi sur `http://127.0.0.1:9955` affiche le statut opérateur, le journal local du superviseur, la prochaine action sûre et la dernière proposition en anglais puis en français. Une proposition vide ou périmée est signalée explicitement. Enregistrer une remarque stocke une note locale ; un processus ou une IP saisis sont seulement écrits dans le fichier d'exceptions locales et n'appliquent pas le confinement. L'opérateur peut accepter ou rejeter la proposition comme note locale dans `proposal_operator_notes.jsonl`. Cette note ne change pas `dry_run`, n'applique pas les candidats d'exception et n'active pas la protection. `python autopilot.py --check-only` inclut le même instantané, la prochaine action sûre et un extrait du journal, et ne démarre aucun daemon.
 
 ### Limites honnêtes
 
-- **Shadow Mode par défaut.** `0.1.8` ne prétend pas être une version qualifiée pour la production.
+- **Shadow Mode par défaut.** `0.1.9` ne prétend pas être une version qualifiée pour la production.
 - Les propositions de retour local ne sont pas un réglage de production. Elles ne changent pas les seuils de confinement et n'activent pas la protection.
 - Les seuils du moteur sont calibrés sur trafic synthétique. Une calibration shadow sur le trafic de l'exploitant est obligatoire avant toute activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` est absent du clone consulté. Si le calibrateur reste absent, le superviseur journalise une dégradation propre et ne lance aucun recalibrateur.

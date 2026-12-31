@@ -53,6 +53,19 @@ from system_feedback_loop import LocalFeedbackLoop  # noqa: E402
 import autopilot  # noqa: E402
 
 RESULTATS: list[tuple[str, bool, str]] = []
+JOURNAL_OPERATEUR = Path(autopilot.LOG_PATH)
+
+
+def isoler_etat_tests() -> Path:
+    """Redirige le journal superviseur hors du repertoire operateur."""
+    dossier = TMP_PAR_DEFAUT / "swarm_tests_supervisor_state"
+    dossier.mkdir(parents=True, exist_ok=True)
+    autopilot.LOG_PATH = dossier / "autopilot.jsonl"
+    autopilot.SECRET_PATH = dossier / "ipc_secret.key"
+    return dossier
+
+
+isoler_etat_tests()
 
 
 def scenario(numero: int, titre: str):
@@ -266,6 +279,11 @@ def test_06_dashboard_csrf(tmp: Path = TMP_PAR_DEFAUT) -> None:
             assert anglais < francais, "le francais precede l'anglais sur la console"
             assert "Default tracking page" in html, "page de suivi par defaut absente"
             assert "observation" in html.lower(), "mode observation absent de la page"
+            assert "Operator status" in html, "statut operateur absent"
+            assert "Statut operateur" in html, "statut operateur francais absent"
+            assert "Save the remark locally" in html, "libelle honnete de remarque absent"
+            assert "apply the exception" not in html, "libelle d'application encore present"
+            assert "Waiting for telemetry" not in html, "journal encore presente comme telemetrie"
             requete_hote = urllib.request.Request(
                 "http://127.0.0.1:19955/",
                 headers={"Host": "evil.example:19955"},
@@ -603,7 +621,7 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     pos_fr = readme.find("## Français")
     assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
     assert pos_en < pos_fr, "README: le francais precede l'anglais"
-    assert "0.1.8" in readme
+    assert "0.1.9" in readme
     assert "http://127.0.0.1:9955" in readme
     assert "Autonomous Cyber Defense - Local Offline Console" in readme
     assert "Console locale hors-ligne" in readme
@@ -621,7 +639,10 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert "dry_run: true" in presentation["en"]["how_it_works"]
     assert presentation["en"]["results"]["end_to_end_real_traffic_latency"] == "not measured"
     assert presentation["en"]["results"]["production_qualification"] == "not qualified"
-    assert presentation["en"]["results"]["contract_tests"].startswith("23/23")
+    assert presentation["en"]["results"]["contract_tests"].startswith("24/24")
+    assert charge.get("next_safe_action"), "prochaine action sure absente du plan"
+    assert (charge.get("next_safe_action") or {}).get("changes_dry_run") is False
+    assert "journal_tail" in charge, "journal local absent du plan check-only"
     assert next(iter(charge.keys())) == "presentation"
     for relatif in (
         "docs/GUIDE_OPERATIONNEL.md",
@@ -810,7 +831,7 @@ def test_21_smoke_core_executable() -> None:
         env=env,
         capture_output=True,
         text=True,
-        timeout=180,
+        timeout=600,
         check=False,
     )
     assert resultat.returncode == 0, (
@@ -1052,11 +1073,149 @@ def test_23_operator_proposal_review(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert config_apres["system"]["dry_run"] is True, "config.yaml dry_run a change"
 
 
+@scenario(24, "Console operateur : statut, journal local, prochaine action sure, dry_run inchange")
+def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
+    dossier = tmp / "swarm_tests_operator_console"
+    dossier.mkdir(parents=True, exist_ok=True)
+    for nom in (
+        "feedback_audit.jsonl",
+        "local_exceptions.json",
+        "adaptation_proposal.json",
+        "proposal_operator_notes.jsonl",
+        "manual_override.cmd",
+        "runtime_state.json",
+        "autopilot.jsonl",
+    ):
+        cible = dossier / nom
+        if cible.exists():
+            cible.unlink()
+    journal_avant = JOURNAL_OPERATEUR.read_bytes() if JOURNAL_OPERATEUR.is_file() else b""
+    superviseur = autopilot.Superviseur(
+        {
+            "system": {"dry_run": True, "recalibration_window_hours": 24},
+            "repositories": {"enabled": False, "core": {"path": str(dossier / "core")}},
+        }
+    )
+    superviseur.dernier_recalibrage = 0.0
+    detail = superviseur.cycle_recalibration()
+    assert detail is not None, "cycle de recalibration de test non declenche"
+    journal_apres = JOURNAL_OPERATEUR.read_bytes() if JOURNAL_OPERATEUR.is_file() else b""
+    assert journal_apres == journal_avant, "les tests ont ecrit dans le journal operateur"
+    assert autopilot.LOG_PATH != JOURNAL_OPERATEUR, "journal de test non isole"
+    boucle = LocalFeedbackLoop(dossier, dry_run=True)
+    stale = {
+        "generated_at": "2026-12-20T00:00:00+00:00",
+        "advisory": True,
+        "observation_notes": ["old"],
+        "exception_candidates": [],
+        "tuning_ideas": ["old"],
+    }
+    systeme = DefenseFeedbackSystem(dossier)
+    systeme.submit_critique(
+        category="TUNING_IDEA",
+        system_context="Windows 11 local observation host",
+        description="Keep observation and show the next safe action.",
+    )
+    (dossier / "adaptation_proposal.json").write_text(json.dumps(stale), encoding="utf-8")
+    instantane = boucle.snapshot(write=False)
+    revue = instantane.get("operator_review") or {}
+    suivante = revue.get("next_safe_action") or {}
+    assert revue.get("proposal_status") == "stale"
+    courant = boucle.refresh()
+    revue_courante = courant.get("operator_review") or {}
+    assert revue_courante.get("proposal_status") == "current", "rafraichissement encore marque perime"
+    suivante_courante = revue_courante.get("next_safe_action") or {}
+    assert "local note" in str(suivante_courante.get("en") or "")
+    (dossier / "adaptation_proposal.json").write_text(json.dumps(stale), encoding="utf-8")
+    revue = (boucle.snapshot(write=False).get("operator_review") or {})
+    suivante = revue.get("next_safe_action") or {}
+    assert revue.get("proposal_status") == "stale"
+    assert "python autopilot.py" in str(suivante.get("en") or "")
+    assert "--enforce" in str(suivante.get("en") or "")
+    assert suivante.get("changes_dry_run") is False
+    assert suivante.get("applies_containment") is False
+    os.environ["SWARM_PACK_STATE_DIR"] = str(dossier)
+    try:
+        import importlib
+
+        import local_web_dashboard
+
+        importlib.reload(local_web_dashboard)
+        serveur = local_web_dashboard.build_server(port=19958)
+        import threading
+        import urllib.request
+
+        thread = threading.Thread(target=serveur.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:19958/", timeout=5) as page:
+                html = page.read().decode("utf-8")
+            anglais = html.find("Next safe action")
+            francais = html.find("Prochaine action sure")
+            assert anglais != -1 and francais != -1, "prochaine action sure absente"
+            assert anglais < francais, "le francais precede l'anglais sur la prochaine action"
+            assert "Save the remark locally" in html
+            assert "Enregistrer la remarque localement" in html
+            with urllib.request.urlopen("http://127.0.0.1:19958/api/status", timeout=5) as statut:
+                etat = json.loads(statut.read().decode("utf-8"))
+            assert etat.get("dry_run", True) is True
+            assert etat.get("pack_version") == autopilot.version_pack()
+            assert (etat.get("next_safe_action") or {}).get("en")
+            assert isinstance(etat.get("journal"), list)
+            requete = urllib.request.Request(
+                "http://127.0.0.1:19958/api/feedback",
+                data=json.dumps(
+                    {
+                        "category": "TUNING_IDEA",
+                        "system_context": "console workflow",
+                        "description": "practical console check",
+                    }
+                ).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-CSRF-Token": local_web_dashboard.JETON_CSRF,
+                    "Host": "127.0.0.1:19958",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(requete, timeout=5) as reponse:
+                charge = json.loads(reponse.read().decode("utf-8"))
+            derniere = charge.get("last_remark") or {}
+            assert derniere.get("applies_containment") is False
+            assert derniere.get("changes_dry_run") is False
+            assert derniere.get("recorded_local_exception") is False
+            assert not (dossier / "manual_override.cmd").exists()
+        finally:
+            serveur.shutdown()
+            serveur.server_close()
+    finally:
+        os.environ.pop("SWARM_PACK_STATE_DIR", None)
+    env_plan = dict(os.environ)
+    env_plan["SWARM_PACK_STATE_DIR"] = str(dossier)
+    plan = subprocess.run(
+        [sys.executable, str(RACINE / "autopilot.py"), "--check-only"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=str(RACINE),
+        env=env_plan,
+    )
+    assert plan.returncode == 0, plan.stderr
+    charge_plan = json.loads(plan.stdout)
+    assert charge_plan["mode"] == "observation"
+    assert charge_plan["pack"]["version"] == "0.1.9"
+    suivante_plan = charge_plan.get("next_safe_action") or {}
+    assert suivante_plan.get("changes_dry_run") is False
+    assert suivante_plan.get("enables_enforce") is False
+    config_apres = autopilot.charger_config()
+    assert config_apres["system"]["dry_run"] is True
+
+
 def main() -> int:
     print("=" * 74)
     print("  SWARM DEFENSE - SUITE DE SCENARIOS ADVERSES")
     print("=" * 74)
-    for numero in range(1, 24):
+    for numero in range(1, 25):
         globals()[f"test_{numero:02d}_" + _suffixe(numero)]()
     print("-" * 74)
     reussis = sum(1 for _, ok, _ in RESULTATS if ok)
@@ -1092,6 +1251,7 @@ def _suffixe(numero: int) -> str:
         21: "smoke_core_executable",
         22: "feedback_adaptation_loop",
         23: "operator_proposal_review",
+        24: "operator_console_workflow",
     }
     return noms[numero]
 

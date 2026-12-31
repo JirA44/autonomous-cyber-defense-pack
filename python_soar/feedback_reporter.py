@@ -69,6 +69,9 @@ class DefenseFeedbackSystem:
             "system_context": system_context,
             "description": description,
             "auto_exception_applied": bool(whitelisted_ip or whitelisted_process),
+            "recorded_local_exception": bool(whitelisted_ip or whitelisted_process),
+            "applies_containment": False,
+            "changes_dry_run": False,
             "whitelisted_ip": whitelisted_ip,
             "whitelisted_process": whitelisted_process,
         }

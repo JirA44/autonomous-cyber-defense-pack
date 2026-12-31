@@ -77,11 +77,53 @@ def appliquer_ecoute_locale() -> tuple[str, int]:
 STATE_DIR = repertoire_etat()
 STATE_FILE = STATE_DIR / "runtime_state.json"
 COMMANDE_FILE = STATE_DIR / "manual_override.cmd"
+JOURNAL_FILE = STATE_DIR / "autopilot.jsonl"
 
 JETON_CSRF = secrets.token_hex(24)
 GESTIONNAIRE = DefenseFeedbackSystem(STATE_DIR)
 BOUCLE_FEEDBACK = LocalFeedbackLoop(STATE_DIR, dry_run=True)
 ETAT = StateSync(STATE_FILE)
+
+
+def version_console() -> str:
+    """Lit VERSION a la racine du pack."""
+    try:
+        valeur = (Path(__file__).resolve().parent.parent / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return "0.0.0"
+    return valeur or "0.0.0"
+
+
+def lire_journal_recent(chemin: Path | None = None, limite: int = 16) -> list[dict[str, Any]]:
+    """Lit le journal local du superviseur. Aucune ecriture."""
+    cible = chemin or JOURNAL_FILE
+    if not cible.is_file():
+        return []
+    try:
+        lignes = cible.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    recentes: list[dict[str, Any]] = []
+    for brut in lignes[-max(1, int(limite)) :]:
+        ligne = brut.strip()
+        if not ligne:
+            continue
+        try:
+            charge = json.loads(ligne)
+        except json.JSONDecodeError:
+            recentes.append({"ts": "", "message": ligne[:240]})
+            continue
+        if not isinstance(charge, dict):
+            continue
+        evenement = str(charge.get("event") or "event")
+        details = []
+        for cle in ("service", "depot", "note", "code"):
+            valeur = charge.get(cle)
+            if valeur not in (None, ""):
+                details.append(f"{cle}={valeur}")
+        message = evenement if not details else evenement + " " + " ".join(str(item) for item in details)
+        recentes.append({"ts": str(charge.get("ts") or ""), "message": message[:240]})
+    return recentes
 
 
 HTML_PAGE = """<!DOCTYPE html>
@@ -120,16 +162,29 @@ HTML_PAGE = """<!DOCTYPE html>
     <h2>How it works</h2>
     <p>This console stays on 127.0.0.1. Observation is the default. Local remarks feed an advisory adaptation proposal. Actions below are recorded; the agent executes them. --enforce, remediation, and any WAN cut require an explicit human action.</p>
     <h2>Results</h2>
-    <p>Measured: chaos 23/23; pack IPC HMAC p50 0.0450 ms, p99 0.1349 ms; core T3 synthetic false positives 0.004325% (1/23119), detection 81.667637% (35064/42935). End-to-end real-traffic latency: not measured. Production: not qualified.</p>
+    <p>Measured: chaos 24/24; pack IPC HMAC p50 0.0450 ms, p99 0.1349 ms; core T3 synthetic false positives 0.004325% (1/23119), detection 81.667637% (35064/42935). End-to-end real-traffic latency: not measured. Production: not qualified.</p>
     <h2>À quoi ça sert</h2>
     <p>Superviseur local de quatre outils de cyberdéfense déjà existants. Un seul endroit pour voir le plan, démarrer l'observation, garder un journal forensique, et laisser le confinement derrière une décision humaine. Ce n'est pas un bouclier de production.</p>
     <h2>Comment ça marche</h2>
     <p>Cette console reste sur 127.0.0.1. L'observation est le défaut. Les remarques locales alimentent une proposition d'adaptation consultative. Les actions ci-dessous sont enregistrées ; l'agent les exécute. --enforce, la remédiation et toute coupure WAN exigent une action humaine explicite.</p>
     <h2>Résultats</h2>
-    <p>Mesuré : chaos 23/23 ; IPC HMAC du pack p50 0,0450 ms, p99 0,1349 ms ; T3 core synthétique faux positifs 0,004325 % (1/23 119), détection 81,667637 % (35 064/42 935). Latence trafic réel : non mesurée. Production : non qualifié.</p>
+    <p>Mesuré : chaos 24/24 ; IPC HMAC du pack p50 0,0450 ms, p99 0,1349 ms ; T3 core synthétique faux positifs 0,004325 % (1/23 119), détection 81,667637 % (35 064/42 935). Latence trafic réel : non mesurée. Production : non qualifié.</p>
   </div>
   <p class="warn">Observation mode by default. The actions below are recorded and executed by the agent, never directly by the page.</p>
   <p class="warn">Mode observation par defaut. Les actions ci-dessous sont enregistrees et executees par l'agent, jamais directement par la page.</p>
+
+  <div class="card">
+    <h2>Operator status</h2>
+    <p>Statut operateur</p>
+    <p>Version: <b id="pack_version">-</b> | Mode: <b id="mode_top">-</b> | Proposal: <b id="proposal_status_short">-</b></p>
+    <p>Version : <b id="pack_version_fr">-</b> | Mode : <b id="mode_top_fr">-</b> | Proposition : <b id="proposal_status_short_fr">-</b></p>
+    <p>Next safe action</p>
+    <p>Prochaine action sure</p>
+    <p id="next_action_en">Waiting for the next safe action...</p>
+    <p id="next_action_fr">En attente de la prochaine action sure...</p>
+    <p class="warn">This console never flips dry_run and never applies containment.</p>
+    <p class="warn">Cette console ne bascule jamais dry_run et n'applique jamais le confinement.</p>
+  </div>
 
   <div class="card">
     <h2>Current state / Etat actuel : <span id="lvl" class="badge L0">LOADING / CHARGEMENT...</span></h2>
@@ -138,13 +193,17 @@ HTML_PAGE = """<!DOCTYPE html>
     <div>URGENCE : COUPURE INTERNET (L4)</div>
     <button class="btn-safe" onclick="sendCmd('RESTORE')">RESTORE THE NETWORK</button>
     <div>RETABLIR LE RESEAU</div>
+    <p class="warn">These buttons only record a request. They do not cut or restore the network from this page.</p>
+    <p class="warn">Ces boutons enregistrent seulement une demande. Ils ne coupent ni ne retablissent le reseau depuis cette page.</p>
   </div>
 
   <div class="card">
     <h3>Live journal</h3>
     <p>Journal temps reel</p>
-    <pre id="logs">Waiting for telemetry...
-En attente de telemetrie...</pre>
+    <p class="warn">Local supervisor journal. No telemetry is uploaded.</p>
+    <p class="warn">Journal local du superviseur. Aucune telemetrie n'est televersee.</p>
+    <pre id="logs">No local journal events yet.
+Aucun evenement de journal local pour l'instant.</pre>
   </div>
 
   <div class="card">
@@ -182,8 +241,10 @@ En attente de telemetrie...</pre>
     <label for="fb_desc">Detailed description</label>
     <div>Description detaillee</div>
     <textarea id="fb_desc" rows="2" placeholder="Describe what happened... / Decrivez ce qui s'est passe..."></textarea>
-    <button class="btn-info" onclick="sendFeedback()">Save the remark and apply the exception</button>
-    <div>Enregistrer la remarque et appliquer l'exception</div>
+    <p class="warn">Saving a remark stores a local note. A typed process or IP is recorded as a local exception file only. Containment is not applied.</p>
+    <p class="warn">Enregistrer une remarque stocke une note locale. Un processus ou une IP saisis sont seulement enregistres dans le fichier d'exceptions locales. Le confinement n'est pas applique.</p>
+    <button class="btn-info" onclick="sendFeedback()">Save the remark locally</button>
+    <div>Enregistrer la remarque localement</div>
     <span id="fb_status" style="margin-left:10px; color:#3fb950;"></span>
   </div>
 
@@ -238,8 +299,18 @@ async function refresh() {
   document.getElementById('ram').textContent = data.ram;
   document.getElementById('t3').textContent = data.t3_blocked;
   document.getElementById('nat').textContent = data.nat_spared;
-  document.getElementById('mode').textContent = data.dry_run ? 'observation' : 'active / actif';
-  document.getElementById('logs').textContent = (data.events || []).map(e => new Date(e.ts * 1000).toISOString() + ' - ' + e.message).join('\\n');
+  const modeTexte = data.dry_run ? 'observation' : 'active / actif';
+  document.getElementById('mode').textContent = modeTexte;
+  document.getElementById('mode_top').textContent = modeTexte;
+  document.getElementById('mode_top_fr').textContent = modeTexte;
+  document.getElementById('pack_version').textContent = data.pack_version || '-';
+  document.getElementById('pack_version_fr').textContent = data.pack_version || '-';
+  const runtime = (data.events || []).map(e => new Date(e.ts * 1000).toISOString() + ' - ' + e.message);
+  const journal = (data.journal || []).map(e => (e.ts || '') + ' - ' + (e.message || ''));
+  const lignes = runtime.concat(journal);
+  document.getElementById('logs').textContent = lignes.length
+    ? lignes.join('\\n')
+    : 'No local journal events yet.\\nAucun evenement de journal local pour l instant.';
   const loop = data.feedback_loop || {};
   const summary = loop.summary || {};
   const proposal = loop.proposal || {};
@@ -248,6 +319,11 @@ async function refresh() {
   const anglais = readable.en || {};
   const francais = readable.fr || {};
   const statut = review.proposal_status || 'empty';
+  document.getElementById('proposal_status_short').textContent = statut;
+  document.getElementById('proposal_status_short_fr').textContent = statut;
+  const suivante = review.next_safe_action || data.next_safe_action || {};
+  document.getElementById('next_action_en').textContent = suivante.en || 'Keep observation. Do not use --enforce.';
+  document.getElementById('next_action_fr').textContent = suivante.fr || 'Garder l observation. Ne pas utiliser --enforce.';
   const statutEn = document.getElementById('proposal_status_en');
   statutEn.textContent = review.status_en || anglais.status || 'Empty proposal: no operator remark is stored yet.';
   statutEn.className = statut === 'current' ? 'status-current' : (statut === 'stale' ? 'status-stale' : 'status-empty');
@@ -296,6 +372,11 @@ function fillList(id, items) {
   }
 }
 async function sendCmd(action) {
+  const messages = {
+    CUT_WAN: 'Record a WAN-cut request only? This page does not cut the network. / Enregistrer seulement une demande de coupure WAN ? Cette page ne coupe pas le reseau.',
+    RESTORE: 'Record a restore request only? This page does not restore the network. / Enregistrer seulement une demande de retablissement ? Cette page ne retablit pas le reseau.'
+  };
+  if (!confirm(messages[action] || action)) return;
   const res = await fetch('/api/action', {
     method: 'POST',
     headers: {'Content-Type': 'application/json', 'X-CSRF-Token': JETON},
@@ -316,7 +397,15 @@ async function sendFeedback() {
     headers: {'Content-Type': 'application/json', 'X-CSRF-Token': JETON},
     body: JSON.stringify(payload)
   });
-  document.getElementById('fb_status').textContent = res.ok ? 'Remark saved and exception applied. / Remarque enregistree et exception appliquee.' : 'Failed / Echec (' + res.status + ')';
+  let message = 'Failed / Echec (' + res.status + ')';
+  if (res.ok) {
+    const charge = await res.json();
+    const remarque = charge.last_remark || {};
+    message = remarque.recorded_local_exception
+      ? 'Remark saved. Local exception recorded. Containment unchanged. / Remarque enregistree. Exception locale enregistree. Confinement inchange.'
+      : 'Remark saved. Observation unchanged. / Remarque enregistree. Observation inchangee.';
+  }
+  document.getElementById('fb_status').textContent = message;
   if (res.ok) {
     document.getElementById('fb_desc').value = '';
     refresh();
@@ -401,6 +490,11 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
                 etat["cpu"] = None
                 etat["ram"] = None
             etat["feedback_loop"] = BOUCLE_FEEDBACK.snapshot(write=False)
+            etat["pack_version"] = version_console()
+            etat["journal"] = lire_journal_recent()
+            etat["next_safe_action"] = (
+                (etat["feedback_loop"].get("operator_review") or {}).get("next_safe_action")
+            )
             self._repondre(200, json.dumps(etat, default=str).encode("utf-8"), "application/json")
             return
         self._repondre(404, b"introuvable")
@@ -447,7 +541,7 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
             self._repondre(200, b"action enregistree")
             return
         if route == "/api/feedback":
-            GESTIONNAIRE.submit_critique(
+            remarque = GESTIONNAIRE.submit_critique(
                 category=str(corps.get("category", "TUNING_IDEA")),
                 system_context=str(corps.get("system_context", "Unknown"))[:200],
                 description=str(corps.get("description", ""))[:2000],
@@ -455,6 +549,11 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
                 whitelisted_process=corps.get("whitelisted_process"),
             )
             instantane = BOUCLE_FEEDBACK.refresh()
+            instantane["last_remark"] = {
+                "recorded_local_exception": bool(remarque.get("recorded_local_exception")),
+                "applies_containment": False,
+                "changes_dry_run": False,
+            }
             self._repondre(
                 200,
                 json.dumps(instantane, default=str).encode("utf-8"),

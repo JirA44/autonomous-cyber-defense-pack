@@ -57,14 +57,15 @@ def presentation_pack() -> dict[str, Any]:
                 "and by default watches local daemons in observation "
                 "(dry_run: true) and serves the tracking page at "
                 "http://127.0.0.1:9955. Local user-system feedback refreshes "
-                "advisory adaptation proposals. The operator can accept or "
-                "dismiss a proposal as a local note. --enforce, remediation, and "
-                "any WAN cut require an explicit human action."
+                "advisory adaptation proposals. The tracking console shows "
+                "operator status, the local journal, and the next safe action. "
+                "The operator can accept or dismiss a proposal as a local note. "
+                "--enforce, remediation, and any WAN cut require an explicit human action."
             ),
             "results": {
                 "claim": "measured results, not a production claim",
                 "default_mode": "observation, dry_run: true",
-                "contract_tests": "23/23 chaos scenarios pass",
+                "contract_tests": "24/24 chaos scenarios pass",
                 "pack_ipc_hmac_p50_ms": 0.0450,
                 "pack_ipc_hmac_p99_ms": 0.1349,
                 "pack_ipc_source": "docs/before_after.png, 16/12/2026",
@@ -88,14 +89,15 @@ def presentation_pack() -> dict[str, Any]:
                 "(dry_run: true) et sert la page de suivi sur "
                 "http://127.0.0.1:9955. Le retour local des systemes "
                 "utilisateurs rafraichit des propositions d'adaptation "
-                "consultatives. L'operateur peut accepter ou rejeter une "
-                "proposition comme note locale. --enforce, la remediation et toute "
-                "coupure WAN exigent une action humaine explicite."
+                "consultatives. La console de suivi affiche le statut operateur, "
+                "le journal local et la prochaine action sure. L'operateur peut "
+                "accepter ou rejeter une proposition comme note locale. --enforce, "
+                "la remediation et toute coupure WAN exigent une action humaine explicite."
             ),
             "resultats": {
                 "claim": "resultats mesures, pas un claim de production",
                 "mode_par_defaut": "observation, dry_run: true",
-                "tests_de_contrat": "23/23 scenarios chaos reussis",
+                "tests_de_contrat": "24/24 scenarios chaos reussis",
                 "pack_ipc_hmac_p50_ms": 0.0450,
                 "pack_ipc_hmac_p99_ms": 0.1349,
                 "pack_ipc_source": "docs/before_after.png, 16/12/2026",
@@ -370,6 +372,39 @@ def charger_config(chemin: Path | None = None) -> dict[str, Any]:
     cible = chemin or (BASE_DIR / "config.yaml")
     surcharge = _yaml_vers_dict(cible) if cible.exists() else {}
     return _appliquer_surcharges_env(_fusionProfonde(DEFAULT_CONFIG, surcharge))
+
+
+def lire_journal_recent(chemin: Path | None = None, limite: int = 16) -> list[dict[str, Any]]:
+    """Lit les dernieres lignes du journal superviseur. Aucune ecriture."""
+    cible = chemin or LOG_PATH
+    if not cible.is_file():
+        return []
+    try:
+        lignes = cible.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    recentes: list[dict[str, Any]] = []
+    for brut in lignes[-max(1, int(limite)) :]:
+        ligne = brut.strip()
+        if not ligne:
+            continue
+        try:
+            charge = json.loads(ligne)
+        except json.JSONDecodeError:
+            recentes.append({"ts": "", "message": ligne[:240]})
+            continue
+        if not isinstance(charge, dict):
+            continue
+        evenement = str(charge.get("event") or "event")
+        details = []
+        for cle in ("service", "depot", "note", "code"):
+            valeur = charge.get(cle)
+            if valeur not in (None, ""):
+                details.append(f"{cle}={valeur}")
+        suffixe = " ".join(str(item) for item in details)
+        message = evenement if not details else evenement + " " + suffixe
+        recentes.append({"ts": str(charge.get("ts") or ""), "message": message[:240]})
+    return recentes
 
 
 def ecrire_journal(evenement: str, **details: Any) -> None:
@@ -1064,7 +1099,11 @@ def main(argv: list[str] | None = None) -> int:
             "network_protection": config.get("network_protection", {}) or {},
             "secret_ipc_path": str(SECRET_PATH),
             "journal": str(LOG_PATH),
+            "journal_tail": lire_journal_recent(LOG_PATH),
         }
+        plan["next_safe_action"] = (
+            (plan["feedback_loop"].get("operator_review") or {}).get("next_safe_action")
+        )
         print(json.dumps(plan, ensure_ascii=False, indent=2))
         return 0
     if args.once:

@@ -24,6 +24,7 @@ from typing import Any
 __all__ = [
     "LocalFeedbackLoop",
     "collect_system_profile",
+    "prochaine_action_sure",
     "snapshot_feedback_loop",
 ]
 
@@ -61,7 +62,7 @@ def repertoire_etat_defaut() -> Path:
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
 
 
 def _empreinte_hote() -> str:
@@ -437,6 +438,57 @@ def _resume(
     }
 
 
+def prochaine_action_sure(*, proposal_status: str, dry_run: bool = True) -> dict[str, Any]:
+    """Prochaine action operateur sure. N'applique rien et ne change pas dry_run."""
+    if not dry_run:
+        anglais = (
+            "Return to observation. Active mode stays a human decision "
+            "and is not started from this console."
+        )
+        francais = (
+            "Revenir a l'observation. Le mode actif reste une decision humaine "
+            "et n'est pas demarre depuis cette console."
+        )
+    elif proposal_status == "empty":
+        anglais = (
+            "Submit a local remark on the tracking console, then keep observation. "
+            "Saving a remark does not apply containment."
+        )
+        francais = (
+            "Deposer une remarque locale sur la console de suivi, puis garder "
+            "l'observation. Enregistrer une remarque n'applique pas le confinement."
+        )
+    elif proposal_status == "stale":
+        anglais = (
+            "Start observation with python autopilot.py so the supervisor refreshes "
+            "the persisted proposal. Do not use --enforce. The live console view can still be reviewed."
+        )
+        francais = (
+            "Demarrer l'observation avec python autopilot.py pour que le superviseur "
+            "rafraichisse la proposition persistee. Ne pas utiliser --enforce. "
+            "La vue courante de la console peut encore etre relue."
+        )
+    else:
+        anglais = (
+            "Review the bilingual proposal, then accept or dismiss it as a local note. "
+            "Threshold approval stays human."
+        )
+        francais = (
+            "Relire la proposition bilingue, puis l'accepter ou la rejeter comme note locale. "
+            "L'approbation des seuils reste humaine."
+        )
+    return {
+        "language_order": ["en", "fr"],
+        "en": anglais,
+        "fr": francais,
+        "dry_run_required": True,
+        "changes_dry_run": False,
+        "applies_containment": False,
+        "enables_enforce": False,
+        "human_approval_required": True,
+    }
+
+
 def evaluer_revue_operateur(
     *,
     remarks: list[dict[str, Any]],
@@ -516,6 +568,10 @@ def evaluer_revue_operateur(
         "dismiss_applies_containment": False,
         "changes_dry_run": False,
         "human_approval_required": True,
+        "next_safe_action": prochaine_action_sure(
+            proposal_status=statut,
+            dry_run=bool(proposal.get("dry_run_observed", True)),
+        ),
         "readable": {
             "language_order": ["en", "fr"],
             "en": {
@@ -587,6 +643,7 @@ class LocalFeedbackLoop:
         resume["proposal_status"] = revue["proposal_status"]
         resume["empty"] = revue["empty"]
         resume["stale"] = revue["stale"]
+        resume["next_safe_action"] = revue["next_safe_action"]
         return {
             "enabled": True,
             "local_only": True,
