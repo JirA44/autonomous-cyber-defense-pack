@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 ### 1. Purpose and status
 
-This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.9`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
+This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.10`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
 
 The four components remain independent repositories:
 
@@ -284,7 +284,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 ### 1. Objet et statut
 
-Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.9` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
+Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.10` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
 
 Les quatre briques restent des dépôts indépendants :
 

@@ -384,7 +384,7 @@ def lire_journal_recent(chemin: Path | None = None, limite: int = 16) -> list[di
     except OSError:
         return []
     recentes: list[dict[str, Any]] = []
-    for brut in lignes[-max(1, int(limite)) :]:
+    for brut in lignes[-400:]:
         ligne = brut.strip()
         if not ligne:
             continue
@@ -397,14 +397,26 @@ def lire_journal_recent(chemin: Path | None = None, limite: int = 16) -> list[di
             continue
         evenement = str(charge.get("event") or "event")
         details = []
-        for cle in ("service", "depot", "note", "code"):
+        for cle in ("service", "depot", "note", "code", "proposal_status", "remark_count"):
             valeur = charge.get(cle)
             if valeur not in (None, ""):
                 details.append(f"{cle}={valeur}")
         suffixe = " ".join(str(item) for item in details)
         message = evenement if not details else evenement + " " + suffixe
         recentes.append({"ts": str(charge.get("ts") or ""), "message": message[:240]})
-    return recentes
+    compactes: list[dict[str, Any]] = []
+    for item in recentes:
+        if compactes and compactes[-1].get("message") == item.get("message"):
+            compactes[-1]["repeat"] = int(compactes[-1].get("repeat") or 1) + 1
+            compactes[-1]["ts"] = item.get("ts") or compactes[-1].get("ts")
+            compactes[-1]["message"] = str(item.get("message") or "")
+            continue
+        compactes.append(dict(item))
+    for item in compactes:
+        repetition = int(item.get("repeat") or 1)
+        if repetition > 1:
+            item["message"] = f"{item.get('message')} x{repetition}"[:240]
+    return compactes[-max(1, int(limite)) :]
 
 
 def ecrire_journal(evenement: str, **details: Any) -> None:
@@ -480,6 +492,7 @@ class Superviseur:
         self.dernier_recalibrage = time.time()
         self.restarts: dict[str, list[float]] = {}
         self._verrou_recalibration = threading.Lock()
+        self._signature_journal_feedback: tuple[Any, ...] | None = None
 
     def chemin_depot(self, nom: str) -> Path:
         bloc = (self.config.get("repositories", {}) or {}).get(nom, {}) or {}
@@ -866,17 +879,26 @@ class Superviseur:
         dry_run = bool((self.config.get("system") or {}).get("dry_run", True))
         instantane = snapshot_feedback_loop(STATE_DIR, dry_run=dry_run, write=True)
         revue = instantane.get("operator_review") or {}
-        ecrire_journal(
-            "feedback_proposal_refreshed",
-            advisory=True,
-            applies_containment=False,
-            changes_dry_run=False,
-            remark_count=(instantane.get("summary") or {}).get("remark_count", 0),
-            proposal_status=revue.get("proposal_status"),
-            empty=bool(revue.get("empty")),
-            stale=bool(revue.get("stale")),
-            last_decision=((revue.get("last_decision") or {}).get("decision")),
+        signature = (
+            (instantane.get("summary") or {}).get("remark_count", 0),
+            revue.get("proposal_status"),
+            bool(revue.get("empty")),
+            bool(revue.get("stale")),
+            ((revue.get("last_decision") or {}).get("decision")),
         )
+        if signature != self._signature_journal_feedback:
+            ecrire_journal(
+                "feedback_proposal_refreshed",
+                advisory=True,
+                applies_containment=False,
+                changes_dry_run=False,
+                remark_count=signature[0],
+                proposal_status=signature[1],
+                empty=signature[2],
+                stale=signature[3],
+                last_decision=signature[4],
+            )
+            self._signature_journal_feedback = signature
         return instantane
 
     def cycle_recalibration(self) -> dict[str, Any] | None:

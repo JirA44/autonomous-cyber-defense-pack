@@ -621,7 +621,7 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     pos_fr = readme.find("## Français")
     assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
     assert pos_en < pos_fr, "README: le francais precede l'anglais"
-    assert "0.1.9" in readme
+    assert "0.1.10" in readme
     assert "http://127.0.0.1:9955" in readme
     assert "Autonomous Cyber Defense - Local Offline Console" in readme
     assert "Console locale hors-ligne" in readme
@@ -848,7 +848,9 @@ def test_22_feedback_adaptation_loop(tmp: Path = TMP_PAR_DEFAUT) -> None:
         "local_exceptions.json",
         "system_profile.json",
         "adaptation_proposal.json",
+        "proposal_operator_notes.jsonl",
         "manual_override.cmd",
+        "autopilot.jsonl",
     ):
         cible = dossier / nom
         if cible.exists():
@@ -889,6 +891,11 @@ def test_22_feedback_adaptation_loop(tmp: Path = TMP_PAR_DEFAUT) -> None:
         autopilot, "LOG_PATH", dossier / "autopilot.jsonl"
     ):
         cycle = superviseur.cycle_feedback_adaptation()
+        superviseur.cycle_feedback_adaptation()
+        journal_cycle = (dossier / "autopilot.jsonl").read_text(encoding="utf-8")
+        assert journal_cycle.count("feedback_proposal_refreshed") == 1, (
+            "rafraichissement identique reecrit dans le journal"
+        )
     assert cycle["applies_containment"] is False
     assert cycle["changes_dry_run"] is False
     assert superviseur.config["system"]["dry_run"] is True, "l'adaptation a quitte l'observation"
@@ -1123,9 +1130,34 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert revue.get("proposal_status") == "stale"
     courant = boucle.refresh()
     revue_courante = courant.get("operator_review") or {}
-    assert revue_courante.get("proposal_status") == "current", "rafraichissement encore marque perime"
+    raisons_refresh = "; ".join(revue_courante.get("stale_reasons") or [])
+    assert revue_courante.get("proposal_status") == "current", (
+        "rafraichissement encore marque perime: "
+        + str(revue_courante.get("proposal_status"))
+        + " "
+        + raisons_refresh
+    )
     suivante_courante = revue_courante.get("next_safe_action") or {}
     assert "local note" in str(suivante_courante.get("en") or "")
+    persistee = json.loads((dossier / "adaptation_proposal.json").read_text(encoding="utf-8"))
+    remarques = [
+        json.loads(ligne)
+        for ligne in (dossier / "feedback_audit.jsonl").read_text(encoding="utf-8").splitlines()
+        if ligne.strip()
+    ]
+    persistee["generated_at"] = time.strftime(
+        "%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 3600)
+    )
+    (dossier / "adaptation_proposal.json").write_text(json.dumps(persistee), encoding="utf-8")
+    revue_horloge = (boucle.snapshot(write=False).get("operator_review") or {})
+    assert remarques, "remarque de test absente apres rafraichissement"
+    assert persistee.get("source_remark_count") == len(remarques)
+    assert revue_horloge.get("proposal_status") == "current", (
+        "identite des remarques ignoree: "
+        + str(revue_horloge.get("proposal_status"))
+        + " "
+        + "; ".join(revue_horloge.get("stale_reasons") or [])
+    )
     (dossier / "adaptation_proposal.json").write_text(json.dumps(stale), encoding="utf-8")
     revue = (boucle.snapshot(write=False).get("operator_review") or {})
     suivante = revue.get("next_safe_action") or {}
@@ -1203,7 +1235,7 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert plan.returncode == 0, plan.stderr
     charge_plan = json.loads(plan.stdout)
     assert charge_plan["mode"] == "observation"
-    assert charge_plan["pack"]["version"] == "0.1.9"
+    assert charge_plan["pack"]["version"] == "0.1.10"
     suivante_plan = charge_plan.get("next_safe_action") or {}
     assert suivante_plan.get("changes_dry_run") is False
     assert suivante_plan.get("enables_enforce") is False

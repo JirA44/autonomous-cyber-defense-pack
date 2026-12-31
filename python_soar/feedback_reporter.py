@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import os
-import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -64,7 +64,7 @@ class DefenseFeedbackSystem:
         if categorie not in CATEGORIES:
             categorie = "TUNING_IDEA"
         entree = {
-            "timestamp": time.time(),
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
             "category": categorie,
             "system_context": system_context,
             "description": description,

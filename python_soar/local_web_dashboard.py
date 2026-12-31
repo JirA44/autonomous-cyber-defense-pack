@@ -104,7 +104,7 @@ def lire_journal_recent(chemin: Path | None = None, limite: int = 16) -> list[di
     except OSError:
         return []
     recentes: list[dict[str, Any]] = []
-    for brut in lignes[-max(1, int(limite)) :]:
+    for brut in lignes[-400:]:
         ligne = brut.strip()
         if not ligne:
             continue
@@ -117,13 +117,25 @@ def lire_journal_recent(chemin: Path | None = None, limite: int = 16) -> list[di
             continue
         evenement = str(charge.get("event") or "event")
         details = []
-        for cle in ("service", "depot", "note", "code"):
+        for cle in ("service", "depot", "note", "code", "proposal_status", "remark_count"):
             valeur = charge.get(cle)
             if valeur not in (None, ""):
                 details.append(f"{cle}={valeur}")
         message = evenement if not details else evenement + " " + " ".join(str(item) for item in details)
         recentes.append({"ts": str(charge.get("ts") or ""), "message": message[:240]})
-    return recentes
+    compactes: list[dict[str, Any]] = []
+    for item in recentes:
+        if compactes and compactes[-1].get("message") == item.get("message"):
+            compactes[-1]["repeat"] = int(compactes[-1].get("repeat") or 1) + 1
+            compactes[-1]["ts"] = item.get("ts") or compactes[-1].get("ts")
+            compactes[-1]["message"] = str(item.get("message") or "")
+            continue
+        compactes.append(dict(item))
+    for item in compactes:
+        repetition = int(item.get("repeat") or 1)
+        if repetition > 1:
+            item["message"] = f"{item.get('message')} x{repetition}"[:240]
+    return compactes[-max(1, int(limite)) :]
 
 
 HTML_PAGE = """<!DOCTYPE html>

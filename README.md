@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 > **Compress defense response to milliseconds. Dilate attacker time into hours.**
 
-Version **0.1.9** — local orchestration, observation mode by default.
+Version **0.1.10** — local orchestration, observation mode by default.
 
 This pack assembles four public JirA44 components without merging them into a monolith:
 
@@ -180,7 +180,7 @@ The tracking console at `http://127.0.0.1:9955` shows operator status, the local
 
 ### Honest limits
 
-- **Shadow Mode by default.** `0.1.9` does not claim to be a production-qualified version.
+- **Shadow Mode by default.** `0.1.10` does not claim to be a production-qualified version.
 - Local feedback proposals are not production tuning. They do not change containment thresholds and do not activate protection.
 - Engine thresholds are calibrated on synthetic traffic. Shadow calibration on the operator's traffic is mandatory before any activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` is absent from the inspected clone. If the calibrator stays absent, the supervisor logs a clean degradation and launches no substitute recalibrator.
@@ -230,7 +230,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 > **Comprimer le temps de defense en millisecondes. Dilater le temps d'attaque en heures.**
 
-Version **0.1.9** — orchestration locale, mode observation par défaut.
+Version **0.1.10** — orchestration locale, mode observation par défaut.
 
 Dépôt public : [`https://github.com/JirA44/autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack)
 
@@ -384,7 +384,7 @@ La console de suivi sur `http://127.0.0.1:9955` affiche le statut opérateur, le
 
 ### Limites honnêtes
 
-- **Shadow Mode par défaut.** `0.1.9` ne prétend pas être une version qualifiée pour la production.
+- **Shadow Mode par défaut.** `0.1.10` ne prétend pas être une version qualifiée pour la production.
 - Les propositions de retour local ne sont pas un réglage de production. Elles ne changent pas les seuils de confinement et n'activent pas la protection.
 - Les seuils du moteur sont calibrés sur trafic synthétique. Une calibration shadow sur le trafic de l'exploitant est obligatoire avant toute activation.
 - `isp-ai-swarm-defense/tools/recalibrate.py` est absent du clone consulté. Si le calibrateur reste absent, le superviseur journalise une dégradation propre et ne lance aucun recalibrateur.

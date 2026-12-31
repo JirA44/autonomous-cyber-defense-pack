@@ -208,6 +208,18 @@ def _horodatage_remarque(remarque: dict[str, Any] | None) -> datetime | None:
     return _parse_iso(brut)
 
 
+def _identite_source_proposition(
+    persistee: dict[str, Any] | None,
+) -> tuple[bool, int | None, Any]:
+    """Lit l'identite des remarques deja incluses dans la proposition persistee."""
+    if not isinstance(persistee, dict) or "source_remark_count" not in persistee:
+        return False, None, None
+    compte = persistee.get("source_remark_count")
+    if not isinstance(compte, int):
+        return False, None, None
+    return True, compte, persistee.get("source_latest_remark_timestamp")
+
+
 def _lire_proposition_persistee(chemin: Path) -> dict[str, Any] | None:
     if not chemin.is_file():
         return None
@@ -385,6 +397,8 @@ def build_adaptation_proposal(
     )
     return {
         "generated_at": _utc_now(),
+        "source_remark_count": len(remarks),
+        "source_latest_remark_timestamp": (remarks[-1].get("timestamp") if remarks else None),
         "advisory": True,
         "local_only": True,
         "telemetry_upload": False,
@@ -506,6 +520,12 @@ def evaluer_revue_operateur(
     genere_persiste = _parse_iso((persistee or {}).get("generated_at"))
     derniere = remarks[-1] if remarks else None
     horodatage_remarque = _horodatage_remarque(derniere)
+    identite_connue, compte_source, derniere_source = _identite_source_proposition(persistee)
+    identite_a_jour = (
+        identite_connue
+        and compte_source == len(remarks)
+        and derniere_source == (derniere.get("timestamp") if derniere else None)
+    )
     if remarks and persistee is None:
         raisons.append("persisted proposal is missing while local remarks exist")
         raisons_fr.append("proposition persistee absente alors que des remarques locales existent")
@@ -515,8 +535,12 @@ def evaluer_revue_operateur(
     if genere_persiste is not None and maintenant - genere_persiste > STALE_AFTER:
         raisons.append("persisted proposal is older than 24 hours")
         raisons_fr.append("proposition persistee plus vieille que 24 heures")
-    if (
-        genere_persiste is not None
+    if remarks and persistee is not None and identite_connue and not identite_a_jour:
+        raisons.append("local remarks changed since the persisted proposal")
+        raisons_fr.append("des remarques locales ont change depuis la proposition persistee")
+    elif (
+        not identite_a_jour
+        and genere_persiste is not None
         and horodatage_remarque is not None
         and horodatage_remarque > genere_persiste
     ):
