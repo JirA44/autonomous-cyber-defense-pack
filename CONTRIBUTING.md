@@ -36,13 +36,13 @@ Tools used by contribution and CI include:
 
 ```bash
 python -m ruff check .
-python -m pytest -q
+python -m pytest -q tests
 python pack_selftest.py
 python tests/chaos_test_suite.py
 python tests/stress_and_visual_report.py
 ```
 
-Lint rules are versioned in `ruff.toml`: CI and contributors therefore use exactly the same rule set. If no `tests/test_*.py` file is present, `pytest` is not required by CI. Both test scripts must remain directly executable, exit with code 0 on success, and never stop a real service.
+Lint rules are versioned in `ruff.toml`: CI and contributors therefore use exactly the same rule set. If no `tests/test_*.py` file is present, `pytest` is not required by CI. When pack tests exist, CI runs `python -m pytest -q tests` so companion repositories checked out under `companions/` are not collected. Both test scripts must remain directly executable, exit with code 0 on success, and never stop a real service.
 
 #### Python style
 
@@ -142,13 +142,13 @@ Les outils utilisés par la contribution et la CI comprennent :
 
 ```bash
 python -m ruff check .
-python -m pytest -q
+python -m pytest -q tests
 python pack_selftest.py
 python tests/chaos_test_suite.py
 python tests/stress_and_visual_report.py
 ```
 
-Les règles de lint sont versionnées dans `ruff.toml` : la CI et les contributeurs utilisent donc exactement le même jeu de règles. Si aucun fichier `tests/test_*.py` n'est présent, `pytest` n'est pas requis par la CI. Les deux scripts de test doivent rester exécutables directement, sortir avec le code 0 en cas de succès et ne jamais arrêter un service réel.
+Les règles de lint sont versionnées dans `ruff.toml` : la CI et les contributeurs utilisent donc exactement le même jeu de règles. Si aucun fichier `tests/test_*.py` n'est présent, `pytest` n'est pas requis par la CI. Quand des tests du pack existent, la CI lance `python -m pytest -q tests` afin de ne pas collecter les dépôts compagnons clonés sous `companions/`. Les deux scripts de test doivent rester exécutables directement, sortir avec le code 0 en cas de succès et ne jamais arrêter un service réel.
 
 #### Style Python
 

@@ -84,7 +84,7 @@ jobs:
         run: python pack_selftest.py
 
       - name: Run pytest when test files exist
-        run: python -c "import pathlib, subprocess, sys; tests = list(pathlib.Path('tests').glob('test_*.py')); raise SystemExit(subprocess.call([sys.executable, '-m', 'pytest', '-q']) if tests else 0)"
+        run: python -c "import pathlib, subprocess, sys; tests = list(pathlib.Path('tests').glob('test_*.py')); raise SystemExit(subprocess.call([sys.executable, '-m', 'pytest', '-q', 'tests']) if tests else 0)"
 
       - name: Run chaos suite
         run: python tests/chaos_test_suite.py
