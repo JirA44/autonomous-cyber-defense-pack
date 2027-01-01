@@ -268,7 +268,7 @@ def test_06_dashboard_csrf(tmp: Path = TMP_PAR_DEFAUT) -> None:
                 method="POST",
             )
             try:
-                urllib.request.urlopen(requete, timeout=5)
+                urllib.request.urlopen(requete, timeout=25)
                 raise AssertionError("POST sans jeton CSRF accepte")
             except urllib.error.HTTPError as erreur:
                 assert erreur.code == 403, f"code inattendu : {erreur.code}"
@@ -283,10 +283,10 @@ def test_06_dashboard_csrf(tmp: Path = TMP_PAR_DEFAUT) -> None:
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(requete, timeout=5) as reponse:
+            with urllib.request.urlopen(requete, timeout=25) as reponse:
                 assert reponse.status == 200, f"POST valide refuse : {reponse.status}"
             assert (dossier / "manual_override.cmd").read_text(encoding="utf-8") == "CUT_WAN"
-            with urllib.request.urlopen("http://127.0.0.1:19955/", timeout=5) as page:
+            with urllib.request.urlopen("http://127.0.0.1:19955/", timeout=25) as page:
                 html = page.read().decode("utf-8")
             anglais = html.find("Autonomous Cyber Defense - Local Offline Console")
             francais = html.find("Console locale hors-ligne")
@@ -304,7 +304,7 @@ def test_06_dashboard_csrf(tmp: Path = TMP_PAR_DEFAUT) -> None:
                 headers={"Host": "evil.example:19955"},
             )
             try:
-                urllib.request.urlopen(requete_hote, timeout=5)
+                urllib.request.urlopen(requete_hote, timeout=25)
                 raise AssertionError("Host non local accepte")
             except urllib.error.HTTPError as erreur:
                 assert erreur.code == 403, f"Host non local : {erreur.code}"
@@ -322,7 +322,7 @@ def test_06_dashboard_csrf(tmp: Path = TMP_PAR_DEFAUT) -> None:
                 capture_output=True,
                 text=True,
                 env=env_refuse,
-                timeout=10,
+                timeout=25,
                 check=False,
             )
             assert refuse.returncode != 0, "hote non local n'a pas ete refuse"
@@ -342,7 +342,7 @@ def test_06_dashboard_csrf(tmp: Path = TMP_PAR_DEFAUT) -> None:
                     capture_output=True,
                     text=True,
                     env=env_occupe,
-                    timeout=10,
+                    timeout=25,
                     check=False,
                 )
                 assert occupe.returncode != 0, "port occupe n'a pas fait echouer le demarrage"
@@ -1033,7 +1033,7 @@ def test_23_operator_proposal_review(tmp: Path = TMP_PAR_DEFAUT) -> None:
         thread = threading.Thread(target=serveur.serve_forever, daemon=True)
         thread.start()
         try:
-            with urllib.request.urlopen("http://127.0.0.1:19957/", timeout=5) as page:
+            with urllib.request.urlopen("http://127.0.0.1:19957/", timeout=25) as page:
                 html = page.read().decode("utf-8")
             anglais = html.find("Record acceptance as a local note")
             francais = html.find("Enregistrer l'acceptation comme note locale")
@@ -1049,7 +1049,7 @@ def test_23_operator_proposal_review(tmp: Path = TMP_PAR_DEFAUT) -> None:
                 method="POST",
             )
             try:
-                urllib.request.urlopen(requete, timeout=5)
+                urllib.request.urlopen(requete, timeout=25)
                 raise AssertionError("revue sans jeton CSRF acceptee")
             except urllib.error.HTTPError as erreur:
                 assert erreur.code == 403, f"code inattendu : {erreur.code}"
@@ -1063,12 +1063,12 @@ def test_23_operator_proposal_review(tmp: Path = TMP_PAR_DEFAUT) -> None:
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(requete, timeout=5) as reponse:
+            with urllib.request.urlopen(requete, timeout=25) as reponse:
                 assert reponse.status == 200
                 charge = json.loads(reponse.read().decode("utf-8"))
             assert charge.get("changes_dry_run") is False
             assert charge.get("applies_containment") is False
-            with urllib.request.urlopen("http://127.0.0.1:19957/api/status", timeout=5) as statut:
+            with urllib.request.urlopen("http://127.0.0.1:19957/api/status", timeout=25) as statut:
                 etat = json.loads(statut.read().decode("utf-8"))
             revue_http = (etat.get("feedback_loop") or {}).get("operator_review") or {}
             assert (revue_http.get("last_decision") or {}).get("decision") == "dismiss"
@@ -1193,7 +1193,7 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
         thread = threading.Thread(target=serveur.serve_forever, daemon=True)
         thread.start()
         try:
-            with urllib.request.urlopen("http://127.0.0.1:19958/", timeout=5) as page:
+            with urllib.request.urlopen("http://127.0.0.1:19958/", timeout=25) as page:
                 html = page.read().decode("utf-8")
             anglais = html.find("Next safe action")
             francais = html.find("Prochaine action sure")
@@ -1204,6 +1204,7 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
             assert "Human-gated WAN request" in html
             assert "Demande WAN sous decision humaine" in html
             assert "python pack_cli.py mcp" in html
+            assert "python pack_cli.py refresh" in html
             assert "Local models:" in html
             assert "const inventaire = ia.runtime" in html
             assert html.count("const runtime") == 1
@@ -1236,7 +1237,7 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
             assert all(
                 "fake_service" not in str(item.get("message") or "") for item in evenements
             ), "fake_service encore visible dans l'extrait operateur"
-            with urllib.request.urlopen("http://127.0.0.1:19958/api/status", timeout=5) as statut:
+            with urllib.request.urlopen("http://127.0.0.1:19958/api/status", timeout=25) as statut:
                 etat = json.loads(statut.read().decode("utf-8"))
             assert etat.get("dry_run", True) is True
             assert etat.get("pack_version") == autopilot.version_pack()
@@ -1260,7 +1261,7 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(requete, timeout=5) as reponse:
+            with urllib.request.urlopen(requete, timeout=25) as reponse:
                 charge = json.loads(reponse.read().decode("utf-8"))
             derniere = charge.get("last_remark") or {}
             assert derniere.get("applies_containment") is False

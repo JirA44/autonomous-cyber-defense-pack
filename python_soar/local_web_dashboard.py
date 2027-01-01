@@ -19,7 +19,7 @@ import secrets
 import socket
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -500,7 +500,10 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
-        self.wfile.write(corps)
+        try:
+            self.wfile.write(corps)
+        except (ConnectionAbortedError, BrokenPipeError, ConnectionResetError):
+            return
 
     def do_GET(self) -> None:
         if not self._host_valide():
@@ -536,7 +539,7 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
                 "allow_enforce": False,
                 "config": config_mcp(),
             }
-            etat["ai_models"] = snapshot_ia(generate=False)
+            etat["ai_models"] = snapshot_ia(generate=False, retry=False)
             self._repondre(200, json.dumps(etat, default=str).encode("utf-8"), "application/json")
             return
         self._repondre(404, b"introuvable")
@@ -624,10 +627,11 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
         self._repondre(404, b"introuvable")
 
 
-class ServeurConsole(HTTPServer):
+class ServeurConsole(ThreadingHTTPServer):
     """HTTP local : un port deja pris doit echouer, y compris sous Windows."""
 
     allow_reuse_address = False
+    daemon_threads = True
 
     def server_bind(self) -> None:
         if os.name == "nt":
@@ -637,7 +641,7 @@ class ServeurConsole(HTTPServer):
         super().server_bind()
 
 
-def build_server(host: str | None = None, port: int | None = None) -> HTTPServer:
+def build_server(host: str | None = None, port: int | None = None) -> ThreadingHTTPServer:
     hote = HOST if host is None else host
     port_ecoute = PORT if port is None else port
     if hote not in HOTES_LOCAUX:

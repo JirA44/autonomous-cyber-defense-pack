@@ -189,13 +189,13 @@ def _post_json(chemin: str, corps: dict[str, Any], timeout: float) -> dict[str, 
         connexion.close()
 
 
-def lister_modeles(timeout: float | None = None) -> dict[str, Any]:
+def lister_modeles(timeout: float | None = None, *, retry: bool = True) -> dict[str, Any]:
     """Liste les modeles Ollama locaux. Echec = liste vide, jamais d'invention."""
     delai = _timeout() if timeout is None else timeout
     debut = time.time()
     charge, erreur = _get_json("/api/tags", delai)
     tentatives = 1
-    if charge is None and erreur and "timed out" in erreur:
+    if retry and charge is None and erreur and "timed out" in erreur:
         charge, erreur = _get_json("/api/tags", delai)
         tentatives = 2
     latence = round((time.time() - debut) * 1000.0, 1)
@@ -344,16 +344,25 @@ def conseiller(
     }
 
 
-def snapshot_ia(*, generate: bool = False, cache_seconds: float = 30.0) -> dict[str, Any]:
+def snapshot_ia(
+    *,
+    generate: bool = False,
+    cache_seconds: float = 30.0,
+    retry: bool = True,
+) -> dict[str, Any]:
     """Instantane modeles + conseil. Cache court pour la console."""
     maintenant = time.time()
+    valeur_cache = _CACHE.get("valeur")
+    ttl = cache_seconds
+    if isinstance(valeur_cache, dict) and not ((valeur_cache.get("runtime") or {}).get("reachable")):
+        ttl = min(cache_seconds, 8.0)
     if (
         not generate
-        and _CACHE.get("valeur") is not None
-        and (maintenant - float(_CACHE.get("ts") or 0.0)) < cache_seconds
+        and valeur_cache is not None
+        and (maintenant - float(_CACHE.get("ts") or 0.0)) < ttl
     ):
-        return dict(_CACHE["valeur"])
-    inventaire = lister_modeles()
+        return dict(valeur_cache)
+    inventaire = lister_modeles(retry=retry)
     if generate and inventaire.get("reachable"):
         conseil = conseiller(generate=True)
     else:
