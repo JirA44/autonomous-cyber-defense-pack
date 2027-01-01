@@ -34,8 +34,10 @@ try:
 except ImportError:
     psutil = None  # type: ignore
 
+from ai_models import snapshot_ia  # noqa: E402
 from feedback_reporter import DefenseFeedbackSystem  # noqa: E402
 from journal_view import lire_journal_operateur  # noqa: E402
+from pack_mcp import config_mcp  # noqa: E402
 from state_sync import StateSync  # noqa: E402
 from system_feedback_loop import LocalFeedbackLoop  # noqa: E402
 
@@ -129,15 +131,15 @@ HTML_PAGE = """<!DOCTYPE html>
     <h2>What it is for</h2>
     <p>Local supervisor for four existing cyberdefense tools. One place to see the plan, start observation, keep a forensic journal, and keep containment behind a human decision. It is not a production shield.</p>
     <h2>How it works</h2>
-    <p>This console stays on 127.0.0.1. Observation is the default. Local remarks feed an advisory adaptation proposal. Actions below are recorded; the agent executes them. --enforce, remediation, and any WAN cut require an explicit human action.</p>
+    <p>This console stays on 127.0.0.1. Observation is the default. Local remarks feed an advisory adaptation proposal. The operator CLI is python pack_cli.py. MCP stdio is python pack_cli.py mcp. Local models stay advisory. Actions below are recorded; the agent executes them. --enforce, remediation, and any WAN cut require an explicit human action.</p>
     <h2>Results</h2>
-    <p>Measured: chaos 24/24; pack IPC HMAC p50 0.0450 ms, p99 0.1349 ms; core T3 synthetic false positives 0.004325% (1/23119), detection 81.667637% (35064/42935). End-to-end real-traffic latency: not measured. Production: not qualified.</p>
+    <p>Measured: chaos 27/27; pack IPC HMAC p50 0.0450 ms, p99 0.1349 ms; core T3 synthetic false positives 0.004325% (1/23119), detection 81.667637% (35064/42935). End-to-end real-traffic latency: not measured. Production: not qualified.</p>
     <h2>À quoi ça sert</h2>
     <p>Superviseur local de quatre outils de cyberdéfense déjà existants. Un seul endroit pour voir le plan, démarrer l'observation, garder un journal forensique, et laisser le confinement derrière une décision humaine. Ce n'est pas un bouclier de production.</p>
     <h2>Comment ça marche</h2>
-    <p>Cette console reste sur 127.0.0.1. L'observation est le défaut. Les remarques locales alimentent une proposition d'adaptation consultative. Les actions ci-dessous sont enregistrées ; l'agent les exécute. --enforce, la remédiation et toute coupure WAN exigent une action humaine explicite.</p>
+    <p>Cette console reste sur 127.0.0.1. L'observation est le défaut. Les remarques locales alimentent une proposition d'adaptation consultative. Le CLI opérateur est python pack_cli.py. Le MCP stdio est python pack_cli.py mcp. Les modèles locaux restent consultatifs. Les actions ci-dessous sont enregistrées ; l'agent les exécute. --enforce, la remédiation et toute coupure WAN exigent une action humaine explicite.</p>
     <h2>Résultats</h2>
-    <p>Mesuré : chaos 24/24 ; IPC HMAC du pack p50 0,0450 ms, p99 0,1349 ms ; T3 core synthétique faux positifs 0,004325 % (1/23 119), détection 81,667637 % (35 064/42 935). Latence trafic réel : non mesurée. Production : non qualifié.</p>
+    <p>Mesuré : chaos 27/27 ; IPC HMAC du pack p50 0,0450 ms, p99 0,1349 ms ; T3 core synthétique faux positifs 0,004325 % (1/23 119), détection 81,667637 % (35 064/42 935). Latence trafic réel : non mesurée. Production : non qualifié.</p>
   </div>
   <p class="warn">Observation mode by default. The actions below are recorded and executed by the agent, never directly by the page.</p>
   <p class="warn">Mode observation par defaut. Les actions ci-dessous sont enregistrees et executees par l'agent, jamais directement par la page.</p>
@@ -147,12 +149,20 @@ HTML_PAGE = """<!DOCTYPE html>
     <p>Statut operateur</p>
     <p>Version: <b id="pack_version">-</b> | Mode: <b id="mode_top">-</b> | Proposal: <b id="proposal_status_short">-</b></p>
     <p>Version : <b id="pack_version_fr">-</b> | Mode : <b id="mode_top_fr">-</b> | Proposition : <b id="proposal_status_short_fr">-</b></p>
+    <p>Persisted proposal: <b id="proposal_persisted_at">-</b></p>
+    <p>Proposition persistee : <b id="proposal_persisted_at_fr">-</b></p>
     <p>Next safe action</p>
     <p>Prochaine action sure</p>
     <p id="next_action_en">Waiting for the next safe action...</p>
     <p id="next_action_fr">En attente de la prochaine action sure...</p>
     <p class="warn">This console never flips dry_run and never applies containment.</p>
     <p class="warn">Cette console ne bascule jamais dry_run et n'applique jamais le confinement.</p>
+    <p>CLI: <b id="cli_cmd">python pack_cli.py</b> | MCP: <b id="mcp_cmd">python pack_cli.py mcp</b> | Refresh: <b>python pack_cli.py refresh</b></p>
+    <p>CLI : <b id="cli_cmd_fr">python pack_cli.py</b> | MCP : <b id="mcp_cmd_fr">python pack_cli.py mcp</b> | Rafraichir : <b>python pack_cli.py refresh</b></p>
+    <p>Local models: <b id="ai_models">-</b> | selected: <b id="ai_selected">-</b></p>
+    <p>Modèles locaux : <b id="ai_models_fr">-</b> | choisi : <b id="ai_selected_fr">-</b></p>
+    <p id="ai_advice_en">Waiting for local model status...</p>
+    <p id="ai_advice_fr">En attente du statut des modèles locaux...</p>
   </div>
 
   <div class="card">
@@ -286,6 +296,16 @@ async function refresh() {
   document.getElementById('mode_top_fr').textContent = modeTexte;
   document.getElementById('pack_version').textContent = data.pack_version || '-';
   document.getElementById('pack_version_fr').textContent = data.pack_version || '-';
+  const ia = data.ai_models || {};
+  const inventaire = ia.runtime || {};
+  const noms = (inventaire.models || []).join(', ') || (inventaire.reachable ? '(none)' : 'unreachable');
+  document.getElementById('ai_models').textContent = noms;
+  document.getElementById('ai_models_fr').textContent = noms;
+  document.getElementById('ai_selected').textContent = inventaire.selected || '-';
+  document.getElementById('ai_selected_fr').textContent = inventaire.selected || '-';
+  const avis = ia.advice || {};
+  document.getElementById('ai_advice_en').textContent = avis.en || 'Keep observation. Do not use --enforce.';
+  document.getElementById('ai_advice_fr').textContent = avis.fr || 'Garder l observation. Ne pas utiliser --enforce.';
   const runtime = (data.events || []).map(e => ({
     ts: new Date(e.ts * 1000).toISOString(),
     message: 'runtime ' + (e.message || '')
@@ -313,6 +333,9 @@ async function refresh() {
   const statut = review.proposal_status || 'empty';
   document.getElementById('proposal_status_short').textContent = statut;
   document.getElementById('proposal_status_short_fr').textContent = statut;
+  const persistee = review.persisted_generated_at || '-';
+  document.getElementById('proposal_persisted_at').textContent = persistee;
+  document.getElementById('proposal_persisted_at_fr').textContent = persistee;
   const suivante = review.next_safe_action || data.next_safe_action || {};
   document.getElementById('next_action_en').textContent = suivante.en || 'Keep observation. Do not use --enforce.';
   document.getElementById('next_action_fr').textContent = suivante.fr || 'Garder l observation. Ne pas utiliser --enforce.';
@@ -506,6 +529,14 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
             etat["next_safe_action"] = (
                 (etat["feedback_loop"].get("operator_review") or {}).get("next_safe_action")
             )
+            etat["cli"] = {"command": "python pack_cli.py"}
+            etat["mcp"] = {
+                "command": "python pack_cli.py mcp",
+                "transport": "stdio",
+                "allow_enforce": False,
+                "config": config_mcp(),
+            }
+            etat["ai_models"] = snapshot_ia(generate=False)
             self._repondre(200, json.dumps(etat, default=str).encode("utf-8"), "application/json")
             return
         self._repondre(404, b"introuvable")

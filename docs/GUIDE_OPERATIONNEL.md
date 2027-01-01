@@ -10,7 +10,7 @@ This pack is a local supervisor for four existing cyberdefense tools. It is for 
 
 ### How it works
 
-`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local remarks feed an advisory adaptation proposal that the supervisor refreshes on each observation cycle. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
+`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local remarks feed an advisory adaptation proposal that the supervisor refreshes on each observation cycle. `python pack_cli.py` is the operator CLI. `python pack_cli.py mcp` is the MCP stdio server. `python pack_cli.py refresh` refreshes a stale advisory proposal without flipping `dry_run`. Local models stay advisory and are never downloaded. The inventory timeout defaults to 8 seconds, with one retry after a timeout. Cloud-tagged model names are skipped. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
 
 ### Results
 
@@ -19,7 +19,7 @@ These are measured results, not a production claim.
 | Result | Value | Source |
 |---|---|---|
 | Default mode | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Contract tests | 24/24 chaos scenarios pass | `python tests\chaos_test_suite.py` |
+| Contract tests | 27/27 chaos scenarios pass | `python tests\chaos_test_suite.py` |
 | Pack IPC latency, HMAC | p50 `0.0450 ms`, p99 `0.1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Core T3 false positives, synthetic traffic | `0.004325%` (`1/23,119` human sessions) | `isp-ai-swarm-defense/results/results.json` |
 | Core T3 detection, synthetic traffic | `81.667637%` (`35,064/42,935` attacker sessions) | `isp-ai-swarm-defense/results/results.json` |
@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 ### 1. Purpose and status
 
-This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.11`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
+This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.12`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
 
 The four components remain independent repositories:
 
@@ -55,7 +55,13 @@ cd D:\Code\autonomous-cyber-defense-pack
 python autopilot.py --check-only
 ```
 
-The JSON output contains the pack identity (`pack.url`, `pack.version`), the mode, the four repositories, the entry points, the watchdog interval, the recalibration window, whether the core calibrator is present, the state paths, the default tracking page `http://127.0.0.1:9955`, and the local feedback snapshot. No daemon is started, the console is not served, no browser is opened, and the IPC secret is not created.
+The JSON output contains the pack identity (`pack.url`, `pack.version`), the mode, the four repositories, the entry points, the watchdog interval, the recalibration window, whether the core calibrator is present, the state paths, the default tracking page `http://127.0.0.1:9955`, the local feedback snapshot, the CLI, the MCP stdio command, and the local model inventory. No daemon is started, the console is not served, no browser is opened, and the IPC secret is not created.
+
+```powershell
+python pack_cli.py doctor
+python pack_cli.py models
+python pack_cli.py mcp-config
+```
 
 #### 3.2 Single cycle
 
@@ -204,7 +210,7 @@ The pack collects operator remarks, false-positive exceptions, and a minimal hos
 
 The local loop writes `system_profile.json` and `adaptation_proposal.json`. The proposal lists observation notes, exception candidates, and tuning ideas. It is advisory: it does not change containment thresholds, does not flip `dry_run`, and does not activate `--enforce`, WAN cut, or remediation. Human approval remains required. These proposals are not production tuning.
 
-The tracking console shows operator status, the local supervisor journal, the next safe action, and the latest summary and proposal in English then French. An empty or stale proposal is marked explicitly. Saving a remark records a local note; a typed process or IP is stored only as a local exception file and does not apply containment. The operator can accept or dismiss the proposal as a local note only when the proposal is current. That note does not change `dry_run`, does not apply exception candidates, and does not activate protection. If a local note already covers the current remarks, the next safe action is to keep observation. `--check-only` includes the same snapshot, the next safe action, a journal tail, and the omitted leftover-test count, without starting daemons.
+The tracking console shows operator status, the persisted proposal timestamp, the local supervisor journal, the next safe action, and the latest summary and proposal in English then French. MCP `pack_status` uses that same next safe action. An empty or stale proposal is marked explicitly. Saving a remark records a local note; a typed process or IP is stored only as a local exception file and does not apply containment. The operator can accept or dismiss the proposal as a local note only when the proposal is current. That note does not change `dry_run`, does not apply exception candidates, and does not activate protection. If a local note already covers the current remarks, the next safe action is to keep observation. `--check-only` includes the same snapshot, the next safe action, a journal tail, and the omitted leftover-test count, without starting daemons.
 
 ### 9. Recalibration
 
@@ -240,7 +246,7 @@ python tests\stress_and_visual_report.py
 python -m ruff check .
 ```
 
-The chaos suite must never stop a real service. It covers 24 scenarios, including rehabilitation, shedding under constraint, the forensic chain, IPC authentication, envelope fuzzing, NAT, canary, L0 to L4 escalation, the launcher contract, a real core smoke run, the local advisory feedback loop, operator proposal review, and the operator console workflow. Scenario 4 checks secondary services of the current OS (Windows: `SSDPSRV` / `WinRM` / `LanmanServer`; Linux: `avahi-daemon` / `ssh` / `smbd`). Scenario 17 detects `win_swarm_actuator.exe` on Windows and `linux_swarm_actuator` on Linux. The core smoke (scenario 21) requires the core repository: locally through `config.yaml`, in CI through `SWARM_PACK_CORE_PATH`. Scenario 22 checks persistence, proposal generation, and that adaptation never flips `dry_run` or applies containment. Scenario 23 checks bilingual operator review, explicit empty or stale status, refusal of accept or dismiss while the proposal is not current, and that a covering local note changes the next safe action to keep observation. Scenario 24 checks operator status, the local journal, the next safe action, honest remark wording, and that chaos tests do not write the operator journal. Stress measures 10,000 in-memory sessions and produces `docs/before_after.png`.
+The chaos suite must never stop a real service. It covers 27 scenarios, including rehabilitation, shedding under constraint, the forensic chain, IPC authentication, envelope fuzzing, NAT, canary, L0 to L4 escalation, the launcher contract, a real core smoke run, the local advisory feedback loop, operator proposal review, the operator console workflow, the operator CLI, MCP stdio, and local advisory models. Scenario 4 checks secondary services of the current OS (Windows: `SSDPSRV` / `WinRM` / `LanmanServer`; Linux: `avahi-daemon` / `ssh` / `smbd`). Scenario 17 detects `win_swarm_actuator.exe` on Windows and `linux_swarm_actuator` on Linux. The core smoke (scenario 21) requires the core repository: locally through `config.yaml`, in CI through `SWARM_PACK_CORE_PATH`. Scenario 22 checks persistence, proposal generation, and that adaptation never flips `dry_run` or applies containment. Scenario 23 checks bilingual operator review, explicit empty or stale status, refusal of accept or dismiss while the proposal is not current, and that a covering local note changes the next safe action to keep observation. Scenario 24 checks operator status, the local journal, the next safe action, honest remark wording, and that chaos tests do not write the operator journal. Stress measures 10,000 in-memory sessions and produces `docs/before_after.png`.
 
 ### 12. Criteria for leaving observation mode
 
@@ -266,7 +272,7 @@ Ce pack est un superviseur local de quatre outils de cyberdéfense déjà exista
 
 ### Comment ça marche
 
-`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Les remarques locales alimentent une proposition d'adaptation consultative que le superviseur rafraîchit à chaque cycle d'observation. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
+`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Les remarques locales alimentent une proposition d'adaptation consultative que le superviseur rafraîchit à chaque cycle d'observation. `python pack_cli.py` est le CLI opérateur. `python pack_cli.py mcp` est le serveur MCP stdio. `python pack_cli.py refresh` rafraîchit une proposition consultative périmée sans basculer `dry_run`. Les modèles locaux restent consultatifs et ne sont jamais téléchargés. Le délai d'inventaire vaut 8 secondes par défaut, avec un nouvel essai après timeout. Les noms de modèles étiquetés cloud sont ignorés. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
 
 ### Résultats
 
@@ -275,7 +281,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 | Résultat | Valeur | Source |
 |---|---|---|
 | Mode par défaut | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Tests de contrat | 24/24 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
+| Tests de contrat | 27/27 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
 | Latence IPC du pack, HMAC | p50 `0,0450 ms`, p99 `0,1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Faux positifs T3 du core, trafic synthétique | `0,004325 %` (`1/23 119` sessions humaines) | `isp-ai-swarm-defense/results/results.json` |
 | Détection T3 du core, trafic synthétique | `81,667637 %` (`35 064/42 935` sessions attaquantes) | `isp-ai-swarm-defense/results/results.json` |
@@ -284,7 +290,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 ### 1. Objet et statut
 
-Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.11` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
+Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.12` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
 
 Les quatre briques restent des dépôts indépendants :
 
@@ -460,7 +466,7 @@ Le pack collecte les remarques opérateur, les exceptions de faux positifs et un
 
 La boucle locale écrit `system_profile.json` et `adaptation_proposal.json`. La proposition liste des notes d'observation, des candidats d'exception et des idées de réglage. Elle est consultative : elle ne change pas les seuils de confinement, ne bascule pas `dry_run`, et n'active ni `--enforce`, ni coupure WAN, ni remédiation. La validation humaine reste obligatoire. Ces propositions ne sont pas un réglage de production.
 
-La console de suivi affiche le statut opérateur, le journal local du superviseur, la prochaine action sûre, ainsi que le dernier résumé et la proposition en anglais puis en français. Une proposition vide ou périmée est signalée explicitement. Enregistrer une remarque stocke une note locale ; un processus ou une IP saisis sont seulement écrits comme fichier d'exceptions locales et n'appliquent pas le confinement. L'opérateur peut accepter ou rejeter la proposition comme note locale seulement lorsque la proposition est à jour. Cette note ne change pas `dry_run`, n'applique pas les candidats d'exception et n'active pas la protection. Si une note locale couvre déjà les remarques courantes, la prochaine action sûre est de garder l'observation. `--check-only` inclut le même instantané, la prochaine action sûre, un extrait du journal et le nombre de restes de tests omis, sans démarrer de daemon.
+La console de suivi affiche le statut opérateur, l'horodatage de la proposition persistée, le journal local du superviseur, la prochaine action sûre, ainsi que le dernier résumé et la proposition en anglais puis en français. Le MCP `pack_status` utilise cette même prochaine action sûre. Une proposition vide ou périmée est signalée explicitement. Enregistrer une remarque stocke une note locale ; un processus ou une IP saisis sont seulement écrits comme fichier d'exceptions locales et n'appliquent pas le confinement. L'opérateur peut accepter ou rejeter la proposition comme note locale seulement lorsque la proposition est à jour. Cette note ne change pas `dry_run`, n'applique pas les candidats d'exception et n'active pas la protection. Si une note locale couvre déjà les remarques courantes, la prochaine action sûre est de garder l'observation. `--check-only` inclut le même instantané, la prochaine action sûre, un extrait du journal et le nombre de restes de tests omis, sans démarrer de daemon.
 
 ### 9. Recalibration
 
@@ -496,7 +502,7 @@ python tests\stress_and_visual_report.py
 python -m ruff check .
 ```
 
-La suite de chaos ne doit jamais arrêter un service réel. Elle couvre 24 scénarios, dont la réhabilitation, le delestage sous contrainte, la chaîne forensique, l'authentification IPC, le fuzzing d'enveloppe, le NAT, le canary, l'escalade L0 à L4, le contrat du lanceur, l'exécution réelle du smoke core, la boucle de retour consultative locale, la revue opérateur de proposition et le flux console opérateur. Le scénario 4 vérifie les services secondaires de l'OS courant (Windows : `SSDPSRV` / `WinRM` / `LanmanServer` ; Linux : `avahi-daemon` / `ssh` / `smbd`). Le scénario 17 détecte `win_swarm_actuator.exe` sous Windows et `linux_swarm_actuator` sous Linux. Le smoke core (scénario 21) exige que le dépôt core soit présent : en local via `config.yaml`, en CI via `SWARM_PACK_CORE_PATH`. Le scénario 22 vérifie la persistance, la génération de proposition, et que l'adaptation ne bascule jamais `dry_run` et n'applique aucun confinement. Le scénario 23 vérifie la revue bilingue, le statut vide ou périmé explicite, le refus d'accepter ou de rejeter tant que la proposition n'est pas à jour, et qu'une note locale couvrante change la prochaine action sûre pour garder l'observation. Le scénario 24 vérifie le statut opérateur, le journal local, la prochaine action sûre, le libellé honnête des remarques, et que les tests de chaos n'écrivent pas le journal opérateur. Le stress mesure 10 000 sessions en mémoire et produit `docs/before_after.png`.
+La suite de chaos ne doit jamais arrêter un service réel. Elle couvre 27 scénarios, dont la réhabilitation, le delestage sous contrainte, la chaîne forensique, l'authentification IPC, le fuzzing d'enveloppe, le NAT, le canary, l'escalade L0 à L4, le contrat du lanceur, l'exécution réelle du smoke core, la boucle de retour consultative locale, la revue opérateur de proposition, le flux console opérateur, le CLI, le MCP stdio et les modèles locaux consultatifs. Le scénario 4 vérifie les services secondaires de l'OS courant (Windows : `SSDPSRV` / `WinRM` / `LanmanServer` ; Linux : `avahi-daemon` / `ssh` / `smbd`). Le scénario 17 détecte `win_swarm_actuator.exe` sous Windows et `linux_swarm_actuator` sous Linux. Le smoke core (scénario 21) exige que le dépôt core soit présent : en local via `config.yaml`, en CI via `SWARM_PACK_CORE_PATH`. Le scénario 22 vérifie la persistance, la génération de proposition, et que l'adaptation ne bascule jamais `dry_run` et n'applique aucun confinement. Le scénario 23 vérifie la revue bilingue, le statut vide ou périmé explicite, le refus d'accepter ou de rejeter tant que la proposition n'est pas à jour, et qu'une note locale couvrante change la prochaine action sûre pour garder l'observation. Le scénario 24 vérifie le statut opérateur, le journal local, la prochaine action sûre, le libellé honnête des remarques, et que les tests de chaos n'écrivent pas le journal opérateur. Le stress mesure 10 000 sessions en mémoire et produit `docs/before_after.png`.
 
 ### 12. Critères de sortie de mode observation
 

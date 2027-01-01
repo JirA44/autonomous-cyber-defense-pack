@@ -6,7 +6,7 @@ Public repository: https://github.com/JirA44/autonomous-cyber-defense-pack
 
 ### 1. Scope
 
-This document governs `autonomous-cyber-defense-pack` version `0.1.11`. The pack is a local orchestrator in observation mode. It does not replace the governance, license, roadmap, or security process of its external components.
+This document governs `autonomous-cyber-defense-pack` version `0.1.12`. The pack is a local orchestrator in observation mode. It does not replace the governance, license, roadmap, or security process of its external components.
 
 The four components remain independent repositories, under their own license and governance:
 
@@ -26,6 +26,7 @@ No change to those repositories is required to fix the pack. A functional diverg
 5. **Verifiable compatibility.** State, journal, and command formats are documented and versioned.
 6. **No implicit promise.** A `0.x` version is not a production-availability statement.
 7. **Public language order.** Operator-facing text is English first, then French underneath.
+8. **Advisory operator surfaces.** The CLI `python pack_cli.py`, MCP stdio `python pack_cli.py mcp`, and local models stay observation-only. They never enable `--enforce`, never cut the WAN, and never download a model.
 
 ### 3. Versioning
 
@@ -112,7 +113,7 @@ This governance is reviewed at least once a year or after a security incident, a
 
 ### 1. Portée
 
-Ce document gouverne `autonomous-cyber-defense-pack` version `0.1.11`. Le pack est un orchestrateur local en mode observation. Il ne remplace pas la gouvernance, la licence, la feuille de route ou le processus de sécurité de ses composants externes.
+Ce document gouverne `autonomous-cyber-defense-pack` version `0.1.12`. Le pack est un orchestrateur local en mode observation. Il ne remplace pas la gouvernance, la licence, la feuille de route ou le processus de sécurité de ses composants externes.
 
 Les quatre briques suivantes restent des dépôts indépendants, sous leur licence et leur gouvernance propres :
 
@@ -132,6 +133,7 @@ Aucune modification de ces dépôts n'est requise pour corriger le pack. Une div
 5. **Compatibilité vérifiable.** Les formats d'état, de journal et de commande sont documentés et versionnés.
 6. **Pas de promesse implicite.** Une version `0.x` n'est pas une déclaration de disponibilité en production.
 7. **Ordre des langues publiques.** Le texte opérateur est en anglais d'abord, puis en français en dessous.
+8. **Surfaces opérateur consultatives.** Le CLI `python pack_cli.py`, le MCP stdio `python pack_cli.py mcp` et les modèles locaux restent en observation seulement. Ils n'activent jamais `--enforce`, ne coupent jamais le WAN et ne téléchargent aucun modèle.
 
 ### 3. Versionnement
 

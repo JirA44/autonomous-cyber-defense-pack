@@ -500,13 +500,13 @@ def prochaine_action_sure(
         )
     elif proposal_status == "stale":
         anglais = (
-            "Start observation with python autopilot.py so the supervisor refreshes "
-            "the persisted proposal. Do not use --enforce. Accept or dismiss stays blocked "
-            "until the proposal is current."
+            "Refresh the persisted proposal with python pack_cli.py refresh, "
+            "or start observation with python autopilot.py. Do not use --enforce. "
+            "Accept or dismiss stays blocked until the proposal is current."
         )
         francais = (
-            "Demarrer l'observation avec python autopilot.py pour que le superviseur "
-            "rafraichisse la proposition persistee. Ne pas utiliser --enforce. "
+            "Rafraichir la proposition persistee avec python pack_cli.py refresh, "
+            "ou demarrer l'observation avec python autopilot.py. Ne pas utiliser --enforce. "
             "Accepter ou rejeter reste bloque tant que la proposition n'est pas a jour."
         )
     elif decision_covers_current and isinstance(last_decision, dict):

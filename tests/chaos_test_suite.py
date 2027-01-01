@@ -56,6 +56,21 @@ RESULTATS: list[tuple[str, bool, str]] = []
 JOURNAL_OPERATEUR = Path(autopilot.LOG_PATH)
 
 
+def console_suivi_ouverte() -> bool:
+    """Vrai si la page de suivi 9955 accepte deja une connexion locale."""
+    import socket
+
+    sonde = socket.socket()
+    try:
+        sonde.settimeout(0.5)
+        sonde.connect(("127.0.0.1", 9955))
+        return True
+    except OSError:
+        return False
+    finally:
+        sonde.close()
+
+
 def isoler_etat_tests() -> Path:
     """Redirige le journal superviseur hors du repertoire operateur."""
     dossier = TMP_PAR_DEFAUT / "swarm_tests_supervisor_state"
@@ -586,6 +601,7 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert second is None, "deuxieme cycle declenche dans la meme fenetre"
     etat = superviseur.etat_calibrateur()
     assert etat["present"] is False, "calibrateur fantome detecte"
+    deja_ouverte = console_suivi_ouverte()
     plan = subprocess.run(
         [sys.executable, str(RACINE / "autopilot.py"), "--check-only"],
         capture_output=True,
@@ -605,23 +621,15 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert tableau.get("bind") == "127.0.0.1", "liaison console hors boucle locale"
     assert "pack_dashboard" in (charge.get("services") or {}), "pack_dashboard absent du plan"
     assert charge["services"]["pack_dashboard"]["autostart"] is True
-    import socket
-
-    sonde = socket.socket()
-    try:
-        sonde.settimeout(0.5)
-        sonde.connect(("127.0.0.1", 9955))
-        raise AssertionError("--check-only a demarre la console")
-    except OSError:
-        pass
-    finally:
-        sonde.close()
+    if not deja_ouverte:
+        assert not console_suivi_ouverte(), "--check-only a demarre la console"
     readme = (RACINE / "README.md").read_text(encoding="utf-8")
     pos_en = readme.find("## English")
     pos_fr = readme.find("## Français")
     assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
     assert pos_en < pos_fr, "README: le francais precede l'anglais"
-    assert "0.1.11" in readme
+    assert "0.1.12" in readme
+    assert "python pack_cli.py" in readme
     assert "http://127.0.0.1:9955" in readme
     assert "Autonomous Cyber Defense - Local Offline Console" in readme
     assert "Console locale hors-ligne" in readme
@@ -639,7 +647,9 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert "dry_run: true" in presentation["en"]["how_it_works"]
     assert presentation["en"]["results"]["end_to_end_real_traffic_latency"] == "not measured"
     assert presentation["en"]["results"]["production_qualification"] == "not qualified"
-    assert presentation["en"]["results"]["contract_tests"].startswith("24/24")
+    assert presentation["en"]["results"]["contract_tests"].startswith("27/27")
+    assert "cli" in charge and "mcp" in charge and "ai_models" in charge
+    assert (charge.get("mcp") or {}).get("allow_enforce") is False
     assert charge.get("next_safe_action"), "prochaine action sure absente du plan"
     assert (charge.get("next_safe_action") or {}).get("changes_dry_run") is False
     assert "journal_tail" in charge, "journal local absent du plan check-only"
@@ -906,6 +916,7 @@ def test_22_feedback_adaptation_loop(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert config_apres["system"]["dry_run"] is True, "config.yaml dry_run a change"
     env_plan = dict(os.environ)
     env_plan["SWARM_PACK_STATE_DIR"] = str(dossier)
+    deja_ouverte = console_suivi_ouverte()
     plan = subprocess.run(
         [sys.executable, str(RACINE / "autopilot.py"), "--check-only"],
         capture_output=True,
@@ -923,17 +934,8 @@ def test_22_feedback_adaptation_loop(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert boucle_plan.get("changes_dry_run") is False
     assert (boucle_plan.get("summary") or {}).get("remark_count", 0) >= 1
     assert charge["mode"] == "observation"
-    import socket
-
-    sonde = socket.socket()
-    try:
-        sonde.settimeout(0.5)
-        sonde.connect(("127.0.0.1", 9955))
-        raise AssertionError("--check-only a demarre la console")
-    except OSError:
-        pass
-    finally:
-        sonde.close()
+    if not deja_ouverte:
+        assert not console_suivi_ouverte(), "--check-only a demarre la console"
 
 
 @scenario(23, "Revue operateur : proposition lisible, note locale, dry_run inchange")
@@ -1201,6 +1203,10 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
             assert "Enregistrer la remarque localement" in html
             assert "Human-gated WAN request" in html
             assert "Demande WAN sous decision humaine" in html
+            assert "python pack_cli.py mcp" in html
+            assert "Local models:" in html
+            assert "const inventaire = ia.runtime" in html
+            assert html.count("const runtime") == 1
             from journal_view import lire_journal_operateur
 
             journal_test = dossier / "autopilot.jsonl"
@@ -1236,6 +1242,8 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
             assert etat.get("pack_version") == autopilot.version_pack()
             assert (etat.get("next_safe_action") or {}).get("en")
             assert isinstance(etat.get("journal"), list)
+            assert (etat.get("mcp") or {}).get("allow_enforce") is False
+            assert (etat.get("ai_models") or {}).get("advisory_only") is True
             requete = urllib.request.Request(
                 "http://127.0.0.1:19958/api/feedback",
                 data=json.dumps(
@@ -1277,7 +1285,7 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert plan.returncode == 0, plan.stderr
     charge_plan = json.loads(plan.stdout)
     assert charge_plan["mode"] == "observation"
-    assert charge_plan["pack"]["version"] == "0.1.11"
+    assert charge_plan["pack"]["version"] == "0.1.12"
     suivante_plan = charge_plan.get("next_safe_action") or {}
     assert suivante_plan.get("changes_dry_run") is False
     assert suivante_plan.get("enables_enforce") is False
@@ -1285,11 +1293,107 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert config_apres["system"]["dry_run"] is True
 
 
+@scenario(25, "CLI operateur observation")
+def test_25_cli_operateur() -> None:
+    env = dict(os.environ)
+    env["SWARM_PACK_OLLAMA_TIMEOUT"] = "0.4"
+    proc = subprocess.run(
+        [sys.executable, str(RACINE / "pack_cli.py"), "doctor"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=str(RACINE),
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stderr
+    charge = json.loads(proc.stdout)
+    assert charge.get("dry_run") is True
+    assert charge.get("enforces") is False
+    assert charge.get("cli") is True
+    aide = subprocess.run(
+        [sys.executable, str(RACINE / "pack_cli.py"), "mcp-config"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=str(RACINE),
+        env=env,
+    )
+    assert aide.returncode == 0, aide.stderr
+    extrait = json.loads(aide.stdout)
+    serveur = ((extrait.get("mcpServers") or {}).get("cyber-defense-pack") or {})
+    assert "mcp" in (serveur.get("args") or [])
+
+
+@scenario(26, "MCP stdio refuse le confinement")
+def test_26_mcp_stdio() -> None:
+    from pack_mcp import handle_rpc
+
+    init = handle_rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    assert init is not None
+    assert init["result"]["serverInfo"]["version"] == autopilot.version_pack()
+    liste = handle_rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    noms = [item["name"] for item in liste["result"]["tools"]]
+    assert "pack_status" in noms and "pack_models" in noms and "pack_advise" in noms
+    statut = handle_rpc(
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "pack_status", "arguments": {}},
+        }
+    )
+    texte = statut["result"]["content"][0]["text"]
+    charge = json.loads(texte)
+    assert charge.get("dry_run") is True
+    assert charge.get("enables_enforce") is False
+    suivante = charge.get("next_safe_action") or {}
+    assert suivante.get("en")
+    assert suivante.get("changes_dry_run") is False
+    assert suivante.get("enables_enforce") is False
+    if charge.get("proposal_status") == "stale":
+        assert "python pack_cli.py refresh" in str(suivante.get("en") or "")
+    refus = handle_rpc(
+        {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {"name": "cut_wan", "arguments": {}},
+        }
+    )
+    assert refus["result"]["isError"] is True
+
+
+@scenario(27, "modeles IA locaux consultatifs")
+def test_27_modeles_ia() -> None:
+    from ai_models import conseiller, snapshot_ia, url_ollama
+
+    assert "127.0.0.1" in url_ollama() or "localhost" in url_ollama()
+    os.environ["SWARM_PACK_OLLAMA_TIMEOUT"] = "0.4"
+    snap = snapshot_ia(generate=False, cache_seconds=0)
+    assert snap.get("local_only") is True
+    assert snap.get("pull") is False
+    assert snap.get("advisory_only") is True
+    conseil = conseiller(generate=False)
+    assert conseil.get("changes_dry_run") is False
+    assert conseil.get("enables_enforce") is False
+    assert conseil.get("applies_containment") is False
+    os.environ.pop("SWARM_PACK_OLLAMA_TIMEOUT", None)
+    from ai_models import _timeout, choisir_modele, est_modele_local
+
+    assert est_modele_local("kimi-k2.7-code:cloud") is False
+    assert choisir_modele(["glm-5.2:cloud", "llama3.2:1b"]) == "llama3.2:1b"
+    assert _timeout() >= 8.0
+    config = autopilot.charger_config()
+    assert config["system"]["dry_run"] is True
+    assert (config.get("ai_models") or {}).get("pull") is False
+    assert float((config.get("ai_models") or {}).get("timeout_seconds") or 0) >= 8.0
+
+
 def main() -> int:
     print("=" * 74)
     print("  SWARM DEFENSE - SUITE DE SCENARIOS ADVERSES")
     print("=" * 74)
-    for numero in range(1, 25):
+    for numero in range(1, 28):
         globals()[f"test_{numero:02d}_" + _suffixe(numero)]()
     print("-" * 74)
     reussis = sum(1 for _, ok, _ in RESULTATS if ok)
@@ -1326,6 +1430,9 @@ def _suffixe(numero: int) -> str:
         22: "feedback_adaptation_loop",
         23: "operator_proposal_review",
         24: "operator_console_workflow",
+        25: "cli_operateur",
+        26: "mcp_stdio",
+        27: "modeles_ia",
     }
     return noms[numero]
 

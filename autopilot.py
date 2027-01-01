@@ -29,8 +29,10 @@ _SOAR_DIR = str(BASE_DIR / "python_soar")
 if _SOAR_DIR not in sys.path:
     sys.path.insert(0, _SOAR_DIR)
 
+from ai_models import snapshot_ia  # noqa: E402
 from journal_view import lire_journal_operateur  # noqa: E402
 from journal_view import lire_journal_recent as lire_journal_partage  # noqa: E402
+from pack_mcp import config_mcp  # noqa: E402
 from system_feedback_loop import snapshot_feedback_loop  # noqa: E402
 
 
@@ -62,12 +64,14 @@ def presentation_pack() -> dict[str, Any]:
                 "advisory adaptation proposals. The tracking console shows "
                 "operator status, the local journal, and the next safe action. "
                 "The operator can accept or dismiss a proposal as a local note. "
+                "python pack_cli.py is the operator CLI. MCP stdio is "
+                "python pack_cli.py mcp. Local models stay advisory. "
                 "--enforce, remediation, and any WAN cut require an explicit human action."
             ),
             "results": {
                 "claim": "measured results, not a production claim",
                 "default_mode": "observation, dry_run: true",
-                "contract_tests": "24/24 chaos scenarios pass",
+                "contract_tests": "27/27 chaos scenarios pass",
                 "pack_ipc_hmac_p50_ms": 0.0450,
                 "pack_ipc_hmac_p99_ms": 0.1349,
                 "pack_ipc_source": "docs/before_after.png, 16/12/2026",
@@ -93,13 +97,15 @@ def presentation_pack() -> dict[str, Any]:
                 "utilisateurs rafraichit des propositions d'adaptation "
                 "consultatives. La console de suivi affiche le statut operateur, "
                 "le journal local et la prochaine action sure. L'operateur peut "
-                "accepter ou rejeter une proposition comme note locale. --enforce, "
-                "la remediation et toute coupure WAN exigent une action humaine explicite."
+                "accepter ou rejeter une proposition comme note locale. "
+                "python pack_cli.py est le CLI operateur. Le MCP stdio est "
+                "python pack_cli.py mcp. Les modeles locaux restent consultatifs. "
+                "--enforce, la remediation et toute coupure WAN exigent une action humaine explicite."
             ),
             "resultats": {
                 "claim": "resultats mesures, pas un claim de production",
                 "mode_par_defaut": "observation, dry_run: true",
-                "tests_de_contrat": "24/24 scenarios chaos reussis",
+                "tests_de_contrat": "27/27 scenarios chaos reussis",
                 "pack_ipc_hmac_p50_ms": 0.0450,
                 "pack_ipc_hmac_p99_ms": 0.1349,
                 "pack_ipc_source": "docs/before_after.png, 16/12/2026",
@@ -195,6 +201,21 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "local_only": True,
         "upload": False,
         "advisory_only": True,
+    },
+    "cli": {"enabled": True},
+    "mcp": {
+        "enabled": True,
+        "transport": "stdio",
+        "local_only": True,
+        "allow_enforce": False,
+    },
+    "ai_models": {
+        "enabled": True,
+        "local_only": True,
+        "ollama_url": "http://127.0.0.1:11434",
+        "timeout_seconds": 8.0,
+        "advisory_only": True,
+        "pull": False,
     },
 }
 
@@ -1086,6 +1107,18 @@ def main(argv: list[str] | None = None) -> int:
             "journal": str(LOG_PATH),
             "journal_tail": vue_journal.get("events") or [],
             "journal_omitted_test_leftovers": vue_journal.get("omitted_test_leftovers", 0),
+            "cli": {
+                "command": "python pack_cli.py",
+                "enabled": bool((config.get("cli") or {}).get("enabled", True)),
+            },
+            "mcp": {
+                "command": "python pack_cli.py mcp",
+                "transport": "stdio",
+                "enabled": bool((config.get("mcp") or {}).get("enabled", True)),
+                "allow_enforce": False,
+                "config": config_mcp(),
+            },
+            "ai_models": snapshot_ia(generate=False),
         }
         plan["next_safe_action"] = (
             (plan["feedback_loop"].get("operator_review") or {}).get("next_safe_action")

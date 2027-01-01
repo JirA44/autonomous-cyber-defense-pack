@@ -36,4 +36,6 @@ ignore = [
 "python_soar/local_web_dashboard.py" = ["E501", "PLW0603"]
 "python_soar/state_sync.py" = ["SIM115"]
 "python_soar/tui_dashboard.py" = ["E501"]
+"python_soar/pack_mcp.py" = ["PLW0603"]
+"python_soar/ai_models.py" = ["PLW0603"]
 "tests/*" = ["PLR0913"]

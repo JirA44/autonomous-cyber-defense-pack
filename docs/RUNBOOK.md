@@ -10,7 +10,7 @@ This pack is a local supervisor for four existing cyberdefense tools. It is for 
 
 ### How it works
 
-`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local remarks feed an advisory adaptation proposal refreshed on each observation cycle. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
+`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local remarks feed an advisory adaptation proposal refreshed on each observation cycle. `python pack_cli.py` is the operator CLI. `python pack_cli.py mcp` is the MCP stdio server. Local models stay advisory. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
 
 ### Results
 
@@ -19,7 +19,7 @@ These are measured results, not a production claim.
 | Result | Value | Source |
 |---|---|---|
 | Default mode | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Contract tests | 24/24 chaos scenarios pass | `python tests\chaos_test_suite.py` |
+| Contract tests | 27/27 chaos scenarios pass | `python tests\chaos_test_suite.py` |
 | Pack IPC latency, HMAC | p50 `0.0450 ms`, p99 `0.1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Core T3 false positives, synthetic traffic | `0.004325%` (`1/23,119` human sessions) | `isp-ai-swarm-defense/results/results.json` |
 | Core T3 detection, synthetic traffic | `81.667637%` (`35,064/42,935` attacker sessions) | `isp-ai-swarm-defense/results/results.json` |
@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 ## 1. Scope and status
 
-This runbook operates version `0.1.11` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
+This runbook operates version `0.1.12` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
 
 - detection and calibration: `isp-ai-swarm-defense` ;
 - Windows edge actuation: `win-edge-soar` ;
@@ -42,6 +42,8 @@ Default state is **Shadow Mode / observation**. The pack has not been qualified 
 ```powershell
 cd D:\Code\autonomous-cyber-defense-pack
 python autopilot.py --check-only
+python pack_cli.py doctor
+python pack_cli.py mcp-config
 python autopilot.py --once
 python autopilot.py
 ```
@@ -50,7 +52,10 @@ Expected outcomes:
 
 | Command | Expected outcome |
 |---|---|
-| `--check-only` | JSON plan only; includes pack URL, whether core `tools/recalibrate.py` is present, tracking URL `http://127.0.0.1:9955`, the local feedback snapshot, the next safe action, a journal tail, and the omitted leftover-test count; no daemon, no console, no browser, no IPC secret |
+| `--check-only` | JSON plan only; includes pack URL, whether core `tools/recalibrate.py` is present, tracking URL `http://127.0.0.1:9955`, the local feedback snapshot, the next safe action, a journal tail, the omitted leftover-test count, CLI, MCP, and local models; no daemon, no console, no browser, no IPC secret |
+| `python pack_cli.py doctor` | CLI / MCP / local-model doctor; observation only |
+| `python pack_cli.py mcp` | MCP stdio; refuses enforce and containment |
+| `python pack_cli.py refresh` | Refresh a stale advisory proposal; never flips `dry_run` |
 | `--once` | one watchdog cycle; present daemons and the pack console started in observation and stopped cleanly |
 | no option | continuous observation with the configured two-second watchdog interval; serves the default tracking page and opens the browser except CI, `--no-browser`, or `dashboard.open_browser: false` |
 | `--enforce` | active child mode; explicit operator action only |
@@ -64,7 +69,7 @@ python tests\stress_and_visual_report.py
 python -m ruff check .
 ```
 
-The chaos suite runs 24 scenarios and must never stop a real service. The stress script measures 10 000 in-memory sessions and writes `docs/before_after.png`. It does not create subprocesses, use multiprocessing, sleep, or estimate missing values.
+The chaos suite runs 27 scenarios and must never stop a real service. The stress script measures 10 000 in-memory sessions and writes `docs/before_after.png`. It does not create subprocesses, use multiprocessing, sleep, or estimate missing values.
 
 The Windows interpreter on the reference host is compiled in isolated mode (`python311._pth`), so
 `PYTHONPATH` and the current directory are ignored. External bricks are therefore started through
@@ -162,7 +167,7 @@ The NAT entropy threshold is a heuristic. A high JA4 diversity can reflect a cor
 
 For a false positive, record the process, path, context and expected behavior. `python_soar/feedback_reporter.py` stores local exceptions outside version control. Review exceptions before reusing them on another host.
 
-The local feedback loop then builds an advisory proposal from accumulated remarks, recorded exceptions, and a minimal host profile. The supervisor refreshes that proposal on each observation cycle. The tracking console shows operator status, the local supervisor journal, the next safe action, and the proposal in English then French, marks an empty or stale proposal explicitly, and records accept or dismiss as a local note only when the proposal is current. If that note already covers the current remarks, the next safe action is to keep observation. The operator journal tail omits leftover chaos-test events. The proposal stays on disk in the pack state directory. It does not upload, does not change containment thresholds, and does not activate protection. Human approval remains required. The proposal is not production tuning.
+The local feedback loop then builds an advisory proposal from accumulated remarks, recorded exceptions, and a minimal host profile. The supervisor refreshes that proposal on each observation cycle. The tracking console shows operator status, the persisted proposal timestamp, the local supervisor journal, the next safe action, and the proposal in English then French, marks an empty or stale proposal explicitly, and records accept or dismiss as a local note only when the proposal is current. If that note already covers the current remarks, the next safe action is to keep observation. The operator journal tail omits leftover chaos-test events. The proposal stays on disk in the pack state directory. It does not upload, does not change containment thresholds, and does not activate protection. Human approval remains required. The proposal is not production tuning.
 
 ## 7. Canary handling
 
@@ -258,7 +263,7 @@ Ce pack est un superviseur local de quatre outils de cyberdéfense déjà exista
 
 ### Comment ça marche
 
-`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Les remarques locales alimentent une proposition d'adaptation consultative rafraîchie à chaque cycle d'observation. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
+`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Les remarques locales alimentent une proposition d'adaptation consultative rafraîchie à chaque cycle d'observation. `python pack_cli.py` est le CLI opérateur. `python pack_cli.py mcp` est le serveur MCP stdio. Les modèles locaux restent consultatifs. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
 
 ### Résultats
 
@@ -267,7 +272,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 | Résultat | Valeur | Source |
 |---|---|---|
 | Mode par défaut | observation, `dry_run: true` | `config.yaml`, `python autopilot.py --check-only` |
-| Tests de contrat | 24/24 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
+| Tests de contrat | 27/27 scénarios chaos réussis | `python tests\chaos_test_suite.py` |
 | Latence IPC du pack, HMAC | p50 `0,0450 ms`, p99 `0,1349 ms` | `docs/before_after.png`, 16/12/2026 |
 | Faux positifs T3 du core, trafic synthétique | `0,004325 %` (`1/23 119` sessions humaines) | `isp-ai-swarm-defense/results/results.json` |
 | Détection T3 du core, trafic synthétique | `81,667637 %` (`35 064/42 935` sessions attaquantes) | `isp-ai-swarm-defense/results/results.json` |
@@ -278,7 +283,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 ## 1. Portée et statut
 
-Ce runbook exploite la version `0.1.11` de [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). Le pack est un orchestrateur local de quatre composants publics indépendants :
+Ce runbook exploite la version `0.1.12` de [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). Le pack est un orchestrateur local de quatre composants publics indépendants :
 
 - détection et calibration : `isp-ai-swarm-defense` ;
 - actuation edge Windows : `win-edge-soar` ;
@@ -292,6 +297,8 @@ L'état par défaut est **Shadow Mode / observation**. Le pack n'a pas été qua
 ```powershell
 cd D:\Code\autonomous-cyber-defense-pack
 python autopilot.py --check-only
+python pack_cli.py doctor
+python pack_cli.py mcp-config
 python autopilot.py --once
 python autopilot.py
 ```
@@ -300,7 +307,10 @@ Résultats attendus :
 
 | Commande | Résultat attendu |
 |---|---|
-| `--check-only` | plan JSON seulement ; contient l'URL du pack, indique si `tools/recalibrate.py` du core est présent, annonce `http://127.0.0.1:9955`, et inclut l'instantané de retour local, la prochaine action sûre, un extrait du journal et le nombre de restes de tests omis ; aucun daemon, aucune console, aucun navigateur et aucun secret IPC |
+| `--check-only` | plan JSON seulement ; contient l'URL du pack, indique si `tools/recalibrate.py` du core est présent, annonce `http://127.0.0.1:9955`, et inclut l'instantané de retour local, la prochaine action sûre, un extrait du journal, le nombre de restes de tests omis, le CLI, le MCP et les modèles locaux ; aucun daemon, aucune console, aucun navigateur et aucun secret IPC |
+| `python pack_cli.py doctor` | diagnostic CLI / MCP / modèles locaux ; observation seulement |
+| `python pack_cli.py mcp` | MCP stdio ; refuse enforce et le confinement |
+| `python pack_cli.py refresh` | Rafraîchit une proposition consultative périmée ; ne bascule jamais `dry_run` |
 | `--once` | un cycle de watchdog ; les daemons présents et la console du pack démarrent en observation puis s'arrêtent proprement |
 | sans option | observation continue avec l'intervalle watchdog de deux secondes ; sert la page de suivi par défaut et ouvre le navigateur sauf CI, `--no-browser`, ou `dashboard.open_browser: false` |
 | `--enforce` | mode actif des enfants ; action opérateur explicite uniquement |
@@ -314,7 +324,7 @@ python tests\stress_and_visual_report.py
 python -m ruff check .
 ```
 
-La suite de chaos exécute 24 scénarios et ne doit jamais arrêter un service réel. Le script de stress mesure 10 000 sessions en mémoire et écrit `docs/before_after.png`. Il ne crée pas de sous-processus, n'utilise pas le multiprocessing, ne dort pas et n'estime pas de valeur manquante.
+La suite de chaos exécute 27 scénarios et ne doit jamais arrêter un service réel. Le script de stress mesure 10 000 sessions en mémoire et écrit `docs/before_after.png`. Il ne crée pas de sous-processus, n'utilise pas le multiprocessing, ne dort pas et n'estime pas de valeur manquante.
 
 L'interpréteur Windows de l'hôte de référence est compilé en mode isolé (`python311._pth`), donc `PYTHONPATH` et le répertoire courant sont ignorés. Les briques externes démarrent donc via `pack_launcher.py`, qui insère explicitement la racine du dépôt cible dans `sys.path`. `pack_selftest.py` vérifie ce contrat hors ligne.
 
@@ -406,7 +416,7 @@ Le seuil d'entropie NAT est une heuristique. Une forte diversité JA4 peut refl�
 
 Pour un faux positif, noter le processus, le chemin, le contexte et le comportement attendu. `python_soar/feedback_reporter.py` stocke les exceptions locales hors du contrôle de version. Relire les exceptions avant de les réutiliser sur un autre hôte.
 
-La boucle de retour locale construit ensuite une proposition consultative à partir des remarques accumulées, des exceptions enregistrées et d'un profil d'hôte minimal. Le superviseur rafraîchit cette proposition à chaque cycle d'observation. La console de suivi affiche le statut opérateur, le journal local du superviseur, la prochaine action sûre et la proposition en anglais puis en français, signale explicitement une proposition vide ou périmée, et enregistre l'acceptation ou le rejet comme note locale seulement lorsque la proposition est à jour. Si cette note couvre déjà les remarques courantes, la prochaine action sûre est de garder l'observation. L'extrait de journal opérateur omet les restes de tests chaos. La proposition reste sur disque dans le répertoire d'état du pack. Elle ne téléverse rien, ne change pas les seuils de confinement et n'active pas la protection. La validation humaine reste obligatoire. La proposition n'est pas un réglage de production.
+La boucle de retour locale construit ensuite une proposition consultative à partir des remarques accumulées, des exceptions enregistrées et d'un profil d'hôte minimal. Le superviseur rafraîchit cette proposition à chaque cycle d'observation. La console de suivi affiche le statut opérateur, l'horodatage de la proposition persistée, le journal local du superviseur, la prochaine action sûre et la proposition en anglais puis en français, signale explicitement une proposition vide ou périmée, et enregistre l'acceptation ou le rejet comme note locale seulement lorsque la proposition est à jour. Si cette note couvre déjà les remarques courantes, la prochaine action sûre est de garder l'observation. L'extrait de journal opérateur omet les restes de tests chaos. La proposition reste sur disque dans le répertoire d'état du pack. Elle ne téléverse rien, ne change pas les seuils de confinement et n'active pas la protection. La validation humaine reste obligatoire. La proposition n'est pas un réglage de production.
 
 ## 7. Traitement du canary
 

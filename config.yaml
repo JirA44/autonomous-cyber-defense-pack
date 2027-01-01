@@ -63,3 +63,20 @@ feedback_loop:
   local_only: true
   upload: false
   advisory_only: true
+
+# Local operator CLI, MCP stdio, and already-present local models.
+# Advisory only. Never pulls a model, never uploads, never flips dry_run.
+cli:
+  enabled: true
+mcp:
+  enabled: true
+  transport: stdio
+  local_only: true
+  allow_enforce: false
+ai_models:
+  enabled: true
+  local_only: true
+  ollama_url: "http://127.0.0.1:11434"
+  timeout_seconds: 8.0
+  advisory_only: true
+  pull: false
