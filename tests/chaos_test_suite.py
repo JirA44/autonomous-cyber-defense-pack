@@ -621,7 +621,7 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     pos_fr = readme.find("## Français")
     assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
     assert pos_en < pos_fr, "README: le francais precede l'anglais"
-    assert "0.1.10" in readme
+    assert "0.1.11" in readme
     assert "http://127.0.0.1:9955" in readme
     assert "Autonomous Cyber Defense - Local Offline Console" in readme
     assert "Console locale hors-ligne" in readme
@@ -643,6 +643,8 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert charge.get("next_safe_action"), "prochaine action sure absente du plan"
     assert (charge.get("next_safe_action") or {}).get("changes_dry_run") is False
     assert "journal_tail" in charge, "journal local absent du plan check-only"
+    assert "journal_omitted_test_leftovers" in charge, "compte des restes de tests absent"
+    assert all("fake_service" not in str(item.get("message") or "") for item in charge["journal_tail"])
     assert next(iter(charge.keys())) == "presentation"
     for relatif in (
         "docs/GUIDE_OPERATIONNEL.md",
@@ -980,8 +982,14 @@ def test_23_operator_proposal_review(tmp: Path = TMP_PAR_DEFAUT) -> None:
     revue_perime = perime.get("operator_review") or {}
     assert revue_perime.get("stale") is True, "proposition perimee non explicite"
     assert revue_perime.get("proposal_status") == "stale"
+    assert revue_perime.get("review_allowed") is False, "revue autorisee sur proposition perimee"
     assert "Stale proposal" in str(revue_perime.get("status_en") or "")
     assert "Proposition perimee" in str(revue_perime.get("status_fr") or "")
+    try:
+        boucle.record_operator_decision("accept", "must stay blocked while stale")
+        raise AssertionError("acceptation acceptee sur proposition perimee")
+    except ValueError:
+        pass
     instantane = boucle.refresh()
     revue = instantane.get("operator_review") or {}
     lisible = revue.get("readable") or {}
@@ -994,9 +1002,12 @@ def test_23_operator_proposal_review(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert "accept" in notes, "acceptation non journalisee"
     assert apres_accept["changes_dry_run"] is False
     assert apres_accept["applies_containment"] is False
-    assert (apres_accept.get("operator_review") or {}).get("last_decision", {}).get("decision") == (
-        "accept"
-    )
+    revue_apres = apres_accept.get("operator_review") or {}
+    assert revue_apres.get("last_decision", {}).get("decision") == "accept"
+    assert revue_apres.get("decision_covers_current_remarks") is True
+    suivante_apres = revue_apres.get("next_safe_action") or {}
+    assert "Keep observation" in str(suivante_apres.get("en") or "")
+    assert "already covers" in str(suivante_apres.get("en") or "")
     exceptions_apres = json.loads((dossier / "local_exceptions.json").read_text(encoding="utf-8"))
     assert exceptions_apres == exceptions_avant, "la revue a applique une exception"
     assert not (dossier / "manual_override.cmd").exists(), "la revue a ecrit une commande"
@@ -1188,6 +1199,37 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
             assert anglais < francais, "le francais precede l'anglais sur la prochaine action"
             assert "Save the remark locally" in html
             assert "Enregistrer la remarque localement" in html
+            assert "Human-gated WAN request" in html
+            assert "Demande WAN sous decision humaine" in html
+            from journal_view import lire_journal_operateur
+
+            journal_test = dossier / "autopilot.jsonl"
+            journal_test.write_text(
+                json.dumps(
+                    {
+                        "ts": "2026-12-31T00:00:00+00:00",
+                        "event": "service_echec_demarrage_rapide",
+                        "service": "fake_service",
+                        "code": 3,
+                    }
+                )
+                + "\n"
+                + json.dumps(
+                    {
+                        "ts": "2026-12-31T00:00:01+00:00",
+                        "event": "service_demarre",
+                        "service": "pack_dashboard",
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            vue = lire_journal_operateur(journal_test)
+            assert vue.get("omitted_test_leftovers") == 1, "reste de test non compte"
+            evenements = vue.get("events") or []
+            assert all(
+                "fake_service" not in str(item.get("message") or "") for item in evenements
+            ), "fake_service encore visible dans l'extrait operateur"
             with urllib.request.urlopen("http://127.0.0.1:19958/api/status", timeout=5) as statut:
                 etat = json.loads(statut.read().decode("utf-8"))
             assert etat.get("dry_run", True) is True
@@ -1235,7 +1277,7 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert plan.returncode == 0, plan.stderr
     charge_plan = json.loads(plan.stdout)
     assert charge_plan["mode"] == "observation"
-    assert charge_plan["pack"]["version"] == "0.1.10"
+    assert charge_plan["pack"]["version"] == "0.1.11"
     suivante_plan = charge_plan.get("next_safe_action") or {}
     assert suivante_plan.get("changes_dry_run") is False
     assert suivante_plan.get("enables_enforce") is False

@@ -35,6 +35,7 @@ except ImportError:
     psutil = None  # type: ignore
 
 from feedback_reporter import DefenseFeedbackSystem  # noqa: E402
+from journal_view import lire_journal_operateur  # noqa: E402
 from state_sync import StateSync  # noqa: E402
 from system_feedback_loop import LocalFeedbackLoop  # noqa: E402
 
@@ -92,50 +93,6 @@ def version_console() -> str:
     except OSError:
         return "0.0.0"
     return valeur or "0.0.0"
-
-
-def lire_journal_recent(chemin: Path | None = None, limite: int = 16) -> list[dict[str, Any]]:
-    """Lit le journal local du superviseur. Aucune ecriture."""
-    cible = chemin or JOURNAL_FILE
-    if not cible.is_file():
-        return []
-    try:
-        lignes = cible.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    recentes: list[dict[str, Any]] = []
-    for brut in lignes[-400:]:
-        ligne = brut.strip()
-        if not ligne:
-            continue
-        try:
-            charge = json.loads(ligne)
-        except json.JSONDecodeError:
-            recentes.append({"ts": "", "message": ligne[:240]})
-            continue
-        if not isinstance(charge, dict):
-            continue
-        evenement = str(charge.get("event") or "event")
-        details = []
-        for cle in ("service", "depot", "note", "code", "proposal_status", "remark_count"):
-            valeur = charge.get(cle)
-            if valeur not in (None, ""):
-                details.append(f"{cle}={valeur}")
-        message = evenement if not details else evenement + " " + " ".join(str(item) for item in details)
-        recentes.append({"ts": str(charge.get("ts") or ""), "message": message[:240]})
-    compactes: list[dict[str, Any]] = []
-    for item in recentes:
-        if compactes and compactes[-1].get("message") == item.get("message"):
-            compactes[-1]["repeat"] = int(compactes[-1].get("repeat") or 1) + 1
-            compactes[-1]["ts"] = item.get("ts") or compactes[-1].get("ts")
-            compactes[-1]["message"] = str(item.get("message") or "")
-            continue
-        compactes.append(dict(item))
-    for item in compactes:
-        repetition = int(item.get("repeat") or 1)
-        if repetition > 1:
-            item["message"] = f"{item.get('message')} x{repetition}"[:240]
-    return compactes[-max(1, int(limite)) :]
 
 
 HTML_PAGE = """<!DOCTYPE html>
@@ -201,12 +158,16 @@ HTML_PAGE = """<!DOCTYPE html>
   <div class="card">
     <h2>Current state / Etat actuel : <span id="lvl" class="badge L0">LOADING / CHARGEMENT...</span></h2>
     <p>CPU : <b id="cpu">-</b>% | RAM : <b id="ram">-</b>% | Blocked swarms (T3) / Essaims bloques (T3) : <b id="t3">0</b> | Spared NAT / NAT epargnes : <b id="nat">0</b> | Mode : <b id="mode">-</b></p>
-    <button class="btn-kill" onclick="sendCmd('CUT_WAN')">EMERGENCY: CUT INTERNET (L4)</button>
-    <div>URGENCE : COUPURE INTERNET (L4)</div>
-    <button class="btn-safe" onclick="sendCmd('RESTORE')">RESTORE THE NETWORK</button>
-    <div>RETABLIR LE RESEAU</div>
-    <p class="warn">These buttons only record a request. They do not cut or restore the network from this page.</p>
-    <p class="warn">Ces boutons enregistrent seulement une demande. Ils ne coupent ni ne retablissent le reseau depuis cette page.</p>
+    <details>
+      <summary>Human-gated WAN request (does not cut the network)</summary>
+      <div>Demande WAN sous decision humaine (ne coupe pas le reseau)</div>
+      <button class="btn-kill" onclick="sendCmd('CUT_WAN')">EMERGENCY: CUT INTERNET (L4)</button>
+      <div>URGENCE : COUPURE INTERNET (L4)</div>
+      <button class="btn-safe" onclick="sendCmd('RESTORE')">RESTORE THE NETWORK</button>
+      <div>RETABLIR LE RESEAU</div>
+      <p class="warn">These buttons only record a request. They do not cut or restore the network from this page.</p>
+      <p class="warn">Ces boutons enregistrent seulement une demande. Ils ne coupent ni ne retablissent le reseau depuis cette page.</p>
+    </details>
   </div>
 
   <div class="card">
@@ -214,6 +175,7 @@ HTML_PAGE = """<!DOCTYPE html>
     <p>Journal temps reel</p>
     <p class="warn">Local supervisor journal. No telemetry is uploaded.</p>
     <p class="warn">Journal local du superviseur. Aucune telemetrie n'est televersee.</p>
+    <p class="warn" id="journal_omitted"></p>
     <pre id="logs">No local journal events yet.
 Aucun evenement de journal local pour l'instant.</pre>
   </div>
@@ -287,10 +249,12 @@ Aucun evenement de journal local pour l'instant.</pre>
     <label for="proposal_note">Optional local review note</label>
     <div>Note locale de relecture (optionnelle)</div>
     <input id="proposal_note" type="text" maxlength="500" placeholder="Local note only / Note locale seulement">
-    <button class="btn-note" onclick="reviewProposal('accept')">Record acceptance as a local note</button>
+    <button class="btn-note" id="btn_accept" onclick="reviewProposal('accept')">Record acceptance as a local note</button>
     <div>Enregistrer l'acceptation comme note locale</div>
-    <button class="btn-dismiss" onclick="reviewProposal('dismiss')">Dismiss as a local note</button>
+    <button class="btn-dismiss" id="btn_dismiss" onclick="reviewProposal('dismiss')">Dismiss as a local note</button>
     <div>Rejeter comme note locale</div>
+    <p class="warn" id="review_gate_en"></p>
+    <p class="warn" id="review_gate_fr"></p>
     <p class="warn">Accept or dismiss never changes dry_run and never applies containment.</p>
     <p class="warn">Accepter ou rejeter ne change jamais dry_run et n'applique jamais le confinement.</p>
     <span id="proposal_review_status" style="margin-left:10px; color:#3fb950;"></span>
@@ -300,15 +264,20 @@ En attente du retour local...</pre>
 
 <script>
 const JETON = "__CSRF_TOKEN__";
+let refreshEnCours = false;
 async function refresh() {
+  if (refreshEnCours) return;
+  refreshEnCours = true;
+  try {
   const res = await fetch('/api/status', {cache: 'no-store'});
   if (!res.ok) return;
   const data = await res.json();
+
   const lvl = document.getElementById('lvl');
   lvl.textContent = 'LEVEL L' + data.level + ' / PALIER L' + data.level;
   lvl.className = 'badge L' + data.level;
-  document.getElementById('cpu').textContent = data.cpu;
-  document.getElementById('ram').textContent = data.ram;
+  document.getElementById('cpu').textContent = data.cpu == null ? '-' : data.cpu;
+  document.getElementById('ram').textContent = data.ram == null ? '-' : data.ram;
   document.getElementById('t3').textContent = data.t3_blocked;
   document.getElementById('nat').textContent = data.nat_spared;
   const modeTexte = data.dry_run ? 'observation' : 'active / actif';
@@ -317,12 +286,23 @@ async function refresh() {
   document.getElementById('mode_top_fr').textContent = modeTexte;
   document.getElementById('pack_version').textContent = data.pack_version || '-';
   document.getElementById('pack_version_fr').textContent = data.pack_version || '-';
-  const runtime = (data.events || []).map(e => new Date(e.ts * 1000).toISOString() + ' - ' + e.message);
-  const journal = (data.journal || []).map(e => (e.ts || '') + ' - ' + (e.message || ''));
-  const lignes = runtime.concat(journal);
+  const runtime = (data.events || []).map(e => ({
+    ts: new Date(e.ts * 1000).toISOString(),
+    message: 'runtime ' + (e.message || '')
+  }));
+  const journal = (data.journal || []).map(e => ({
+    ts: e.ts || '',
+    message: e.message || ''
+  }));
+  const fusion = runtime.concat(journal).sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  const lignes = fusion.map(e => (e.ts || '') + ' - ' + (e.message || ''));
   document.getElementById('logs').textContent = lignes.length
     ? lignes.join('\\n')
     : 'No local journal events yet.\\nAucun evenement de journal local pour l instant.';
+  const omis = Number(data.journal_omitted_test_leftovers || 0);
+  document.getElementById('journal_omitted').textContent = omis
+    ? ('Omitted leftover test events from the operator tail: ' + omis + '. The forensic file is unchanged. / Evenements de test restants omis de l extrait operateur : ' + omis + '. Le fichier forensique est inchange.')
+    : '';
   const loop = data.feedback_loop || {};
   const summary = loop.summary || {};
   const proposal = loop.proposal || {};
@@ -349,9 +329,19 @@ async function refresh() {
   document.getElementById('proposal_disclaimer_en').textContent = anglais.disclaimer || proposal.disclaimer_en || '';
   document.getElementById('proposal_disclaimer_fr').textContent = francais.disclaimer || proposal.disclaimer_fr || '';
   const derniere = review.last_decision || null;
+  const couvre = !!review.decision_covers_current_remarks;
   document.getElementById('proposal_last_decision').textContent = derniere
-    ? ('Last local note: ' + (derniere.decision || '') + ' at ' + (derniere.timestamp || '') + '. / Derniere note locale : ' + (derniere.decision || '') + ' a ' + (derniere.timestamp || '') + '.')
+    ? ('Last local note: ' + (derniere.decision || '') + ' at ' + (derniere.timestamp || '') + (couvre ? ' (covers current remarks)' : ' (does not cover current remarks)') + '. / Derniere note locale : ' + (derniere.decision || '') + ' a ' + (derniere.timestamp || '') + (couvre ? ' (couvre les remarques courantes)' : ' (ne couvre pas les remarques courantes)') + '.')
     : 'No local accept or dismiss note yet. / Aucune note locale d acceptation ou de rejet pour l instant.';
+  const revueAutorisee = !!review.review_allowed;
+  document.getElementById('btn_accept').disabled = !revueAutorisee;
+  document.getElementById('btn_dismiss').disabled = !revueAutorisee;
+  document.getElementById('review_gate_en').textContent = revueAutorisee
+    ? ''
+    : 'Accept or dismiss stays blocked until the proposal is current.';
+  document.getElementById('review_gate_fr').textContent = revueAutorisee
+    ? ''
+    : 'Accepter ou rejeter reste bloque tant que la proposition n est pas a jour.';
   document.getElementById('feedback_loop').textContent = JSON.stringify({
     remark_count: summary.remark_count || 0,
     latest_remark: summary.latest_remark || null,
@@ -364,10 +354,15 @@ async function refresh() {
     exception_candidates: proposal.exception_candidates || [],
     tuning_ideas: proposal.tuning_ideas || [],
     last_decision: derniere,
+    decision_covers_current_remarks: couvre,
+    review_allowed: revueAutorisee,
     advisory: true,
     applies_containment: false,
     changes_dry_run: false
   }, null, 2);
+  } finally {
+    refreshEnCours = false;
+  }
 }
 function fillList(id, items) {
   const el = document.getElementById(id);
@@ -436,7 +431,7 @@ async function reviewProposal(decision) {
   });
   document.getElementById('proposal_review_status').textContent = res.ok
     ? 'Local note saved. Observation unchanged. / Note locale enregistree. Observation inchangee.'
-    : 'Failed / Echec (' + res.status + ')';
+    : 'Review blocked until the proposal is current / Revue bloquee tant que la proposition n est pas a jour (' + res.status + ')';
   if (res.ok) {
     document.getElementById('proposal_note').value = '';
     refresh();
@@ -503,7 +498,11 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
                 etat["ram"] = None
             etat["feedback_loop"] = BOUCLE_FEEDBACK.snapshot(write=False)
             etat["pack_version"] = version_console()
-            etat["journal"] = lire_journal_recent()
+            vue_journal = lire_journal_operateur(JOURNAL_FILE)
+            etat["journal"] = vue_journal.get("events") or []
+            etat["journal_omitted_test_leftovers"] = int(
+                vue_journal.get("omitted_test_leftovers") or 0
+            )
             etat["next_safe_action"] = (
                 (etat["feedback_loop"].get("operator_review") or {}).get("next_safe_action")
             )
@@ -579,7 +578,11 @@ class CrisisDashboardHandler(BaseHTTPRequestHandler):
                     str(corps.get("note", "")),
                 )
             except ValueError:
-                self._repondre(400, b"Decision refusee")
+                self._repondre(
+                    400,
+                    b"Decision refusee: proposal must be current. "
+                    b"Decision refusee : la proposition doit etre a jour.",
+                )
                 return
             self._repondre(
                 200,

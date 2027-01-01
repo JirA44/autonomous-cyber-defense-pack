@@ -29,6 +29,8 @@ _SOAR_DIR = str(BASE_DIR / "python_soar")
 if _SOAR_DIR not in sys.path:
     sys.path.insert(0, _SOAR_DIR)
 
+from journal_view import lire_journal_operateur  # noqa: E402
+from journal_view import lire_journal_recent as lire_journal_partage  # noqa: E402
 from system_feedback_loop import snapshot_feedback_loop  # noqa: E402
 
 
@@ -375,48 +377,8 @@ def charger_config(chemin: Path | None = None) -> dict[str, Any]:
 
 
 def lire_journal_recent(chemin: Path | None = None, limite: int = 16) -> list[dict[str, Any]]:
-    """Lit les dernieres lignes du journal superviseur. Aucune ecriture."""
-    cible = chemin or LOG_PATH
-    if not cible.is_file():
-        return []
-    try:
-        lignes = cible.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return []
-    recentes: list[dict[str, Any]] = []
-    for brut in lignes[-400:]:
-        ligne = brut.strip()
-        if not ligne:
-            continue
-        try:
-            charge = json.loads(ligne)
-        except json.JSONDecodeError:
-            recentes.append({"ts": "", "message": ligne[:240]})
-            continue
-        if not isinstance(charge, dict):
-            continue
-        evenement = str(charge.get("event") or "event")
-        details = []
-        for cle in ("service", "depot", "note", "code", "proposal_status", "remark_count"):
-            valeur = charge.get(cle)
-            if valeur not in (None, ""):
-                details.append(f"{cle}={valeur}")
-        suffixe = " ".join(str(item) for item in details)
-        message = evenement if not details else evenement + " " + suffixe
-        recentes.append({"ts": str(charge.get("ts") or ""), "message": message[:240]})
-    compactes: list[dict[str, Any]] = []
-    for item in recentes:
-        if compactes and compactes[-1].get("message") == item.get("message"):
-            compactes[-1]["repeat"] = int(compactes[-1].get("repeat") or 1) + 1
-            compactes[-1]["ts"] = item.get("ts") or compactes[-1].get("ts")
-            compactes[-1]["message"] = str(item.get("message") or "")
-            continue
-        compactes.append(dict(item))
-    for item in compactes:
-        repetition = int(item.get("repeat") or 1)
-        if repetition > 1:
-            item["message"] = f"{item.get('message')} x{repetition}"[:240]
-    return compactes[-max(1, int(limite)) :]
+    """Lit les dernieres lignes operateur du journal superviseur. Aucune ecriture."""
+    return lire_journal_partage(chemin or LOG_PATH, limite=limite)
 
 
 def ecrire_journal(evenement: str, **details: Any) -> None:
@@ -1082,6 +1044,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.check_only:
         section_repositories = config.get("repositories", {}) or {}
+        vue_journal = lire_journal_operateur(LOG_PATH)
         plan = {
             "presentation": presentation_pack(),
             "pack": {
@@ -1121,7 +1084,8 @@ def main(argv: list[str] | None = None) -> int:
             "network_protection": config.get("network_protection", {}) or {},
             "secret_ipc_path": str(SECRET_PATH),
             "journal": str(LOG_PATH),
-            "journal_tail": lire_journal_recent(LOG_PATH),
+            "journal_tail": vue_journal.get("events") or [],
+            "journal_omitted_test_leftovers": vue_journal.get("omitted_test_leftovers", 0),
         }
         plan["next_safe_action"] = (
             (plan["feedback_loop"].get("operator_review") or {}).get("next_safe_action")

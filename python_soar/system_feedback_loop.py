@@ -452,7 +452,33 @@ def _resume(
     }
 
 
-def prochaine_action_sure(*, proposal_status: str, dry_run: bool = True) -> dict[str, Any]:
+def _decision_couvre_remarques(
+    note: dict[str, Any] | None,
+    remarks: list[dict[str, Any]],
+) -> bool:
+    """Vrai si la derniere note locale couvre encore les remarques courantes."""
+    if not isinstance(note, dict) or not remarks:
+        return False
+    if "source_remark_count" in note:
+        compte = note.get("source_remark_count")
+        if not isinstance(compte, int):
+            return False
+        derniere = remarks[-1].get("timestamp")
+        return compte == len(remarks) and note.get("source_latest_remark_timestamp") == derniere
+    horodatage_note = _parse_iso(note.get("timestamp"))
+    horodatage_remarque = _horodatage_remarque(remarks[-1])
+    if horodatage_note is None or horodatage_remarque is None:
+        return False
+    return horodatage_note >= horodatage_remarque
+
+
+def prochaine_action_sure(
+    *,
+    proposal_status: str,
+    dry_run: bool = True,
+    last_decision: dict[str, Any] | None = None,
+    decision_covers_current: bool = False,
+) -> dict[str, Any]:
     """Prochaine action operateur sure. N'applique rien et ne change pas dry_run."""
     if not dry_run:
         anglais = (
@@ -475,12 +501,24 @@ def prochaine_action_sure(*, proposal_status: str, dry_run: bool = True) -> dict
     elif proposal_status == "stale":
         anglais = (
             "Start observation with python autopilot.py so the supervisor refreshes "
-            "the persisted proposal. Do not use --enforce. The live console view can still be reviewed."
+            "the persisted proposal. Do not use --enforce. Accept or dismiss stays blocked "
+            "until the proposal is current."
         )
         francais = (
             "Demarrer l'observation avec python autopilot.py pour que le superviseur "
             "rafraichisse la proposition persistee. Ne pas utiliser --enforce. "
-            "La vue courante de la console peut encore etre relue."
+            "Accepter ou rejeter reste bloque tant que la proposition n'est pas a jour."
+        )
+    elif decision_covers_current and isinstance(last_decision, dict):
+        choix = str(last_decision.get("decision") or "review")
+        anglais = (
+            f"Keep observation. A local {choix} note already covers the current remarks. "
+            "Do not use --enforce. Submit a new remark only if host behavior changed."
+        )
+        francais = (
+            f"Garder l'observation. Une note locale {choix} couvre deja les remarques "
+            "courantes. Ne pas utiliser --enforce. Deposer une nouvelle remarque seulement "
+            "si le comportement de l'hote a change."
         )
     else:
         anglais = (
@@ -566,6 +604,7 @@ def evaluer_revue_operateur(
         statut_en = "Current advisory proposal. Human review stays required."
         statut_fr = "Proposition consultative a jour. La relecture humaine reste obligatoire."
     derniere_note = notes_operateur[-1] if notes_operateur else None
+    couvre = _decision_couvre_remarques(derniere_note, remarks)
     candidats_lisibles_en = [
         f"{item.get('kind', 'item')}: {item.get('value', '')} ({item.get('reason', '')})"
         for item in (proposal.get("exception_candidates") or [])
@@ -588,6 +627,8 @@ def evaluer_revue_operateur(
         "persisted_generated_at": (persistee or {}).get("generated_at"),
         "live_generated_at": proposal.get("generated_at"),
         "last_decision": derniere_note,
+        "decision_covers_current_remarks": couvre,
+        "review_allowed": statut == "current",
         "accept_applies_containment": False,
         "dismiss_applies_containment": False,
         "changes_dry_run": False,
@@ -595,6 +636,8 @@ def evaluer_revue_operateur(
         "next_safe_action": prochaine_action_sure(
             proposal_status=statut,
             dry_run=bool(proposal.get("dry_run_observed", True)),
+            last_decision=derniere_note,
+            decision_covers_current=couvre,
         ),
         "readable": {
             "language_order": ["en", "fr"],
@@ -704,12 +747,20 @@ class LocalFeedbackLoop:
         if choix not in DECISIONS_OPERATEUR:
             raise ValueError("operator decision refused")
         instantane = self.snapshot(write=False)
+        revue = instantane.get("operator_review") or {}
+        statut = str(revue.get("proposal_status") or "empty")
+        if statut != "current":
+            raise ValueError("operator decision refused: proposal is not current")
+        remarques = _lire_remarques(self.feedback_log)
+        derniere = remarques[-1] if remarques else None
         entree = {
             "timestamp": _utc_now(),
             "decision": choix,
             "note": _texte_sans_secret(note, MAX_OPERATOR_NOTE),
             "proposal_generated_at": (instantane.get("proposal") or {}).get("generated_at"),
-            "proposal_status": (instantane.get("operator_review") or {}).get("proposal_status"),
+            "proposal_status": statut,
+            "source_remark_count": len(remarques),
+            "source_latest_remark_timestamp": (derniere.get("timestamp") if derniere else None),
             "advisory": True,
             "local_only": True,
             "applies_containment": False,

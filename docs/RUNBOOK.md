@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 ## 1. Scope and status
 
-This runbook operates version `0.1.10` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
+This runbook operates version `0.1.11` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
 
 - detection and calibration: `isp-ai-swarm-defense` ;
 - Windows edge actuation: `win-edge-soar` ;
@@ -50,7 +50,7 @@ Expected outcomes:
 
 | Command | Expected outcome |
 |---|---|
-| `--check-only` | JSON plan only; includes pack URL, whether core `tools/recalibrate.py` is present, tracking URL `http://127.0.0.1:9955`, the local feedback snapshot, the next safe action, and a journal tail; no daemon, no console, no browser, no IPC secret |
+| `--check-only` | JSON plan only; includes pack URL, whether core `tools/recalibrate.py` is present, tracking URL `http://127.0.0.1:9955`, the local feedback snapshot, the next safe action, a journal tail, and the omitted leftover-test count; no daemon, no console, no browser, no IPC secret |
 | `--once` | one watchdog cycle; present daemons and the pack console started in observation and stopped cleanly |
 | no option | continuous observation with the configured two-second watchdog interval; serves the default tracking page and opens the browser except CI, `--no-browser`, or `dashboard.open_browser: false` |
 | `--enforce` | active child mode; explicit operator action only |
@@ -162,7 +162,7 @@ The NAT entropy threshold is a heuristic. A high JA4 diversity can reflect a cor
 
 For a false positive, record the process, path, context and expected behavior. `python_soar/feedback_reporter.py` stores local exceptions outside version control. Review exceptions before reusing them on another host.
 
-The local feedback loop then builds an advisory proposal from accumulated remarks, recorded exceptions, and a minimal host profile. The supervisor refreshes that proposal on each observation cycle. The tracking console shows operator status, the local supervisor journal, the next safe action, and the proposal in English then French, marks an empty or stale proposal explicitly, and records accept or dismiss as a local note only. The proposal stays on disk in the pack state directory. It does not upload, does not change containment thresholds, and does not activate protection. Human approval remains required. The proposal is not production tuning.
+The local feedback loop then builds an advisory proposal from accumulated remarks, recorded exceptions, and a minimal host profile. The supervisor refreshes that proposal on each observation cycle. The tracking console shows operator status, the local supervisor journal, the next safe action, and the proposal in English then French, marks an empty or stale proposal explicitly, and records accept or dismiss as a local note only when the proposal is current. If that note already covers the current remarks, the next safe action is to keep observation. The operator journal tail omits leftover chaos-test events. The proposal stays on disk in the pack state directory. It does not upload, does not change containment thresholds, and does not activate protection. Human approval remains required. The proposal is not production tuning.
 
 ## 7. Canary handling
 
@@ -278,7 +278,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 ## 1. Portée et statut
 
-Ce runbook exploite la version `0.1.10` de [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). Le pack est un orchestrateur local de quatre composants publics indépendants :
+Ce runbook exploite la version `0.1.11` de [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). Le pack est un orchestrateur local de quatre composants publics indépendants :
 
 - détection et calibration : `isp-ai-swarm-defense` ;
 - actuation edge Windows : `win-edge-soar` ;
@@ -300,7 +300,7 @@ Résultats attendus :
 
 | Commande | Résultat attendu |
 |---|---|
-| `--check-only` | plan JSON seulement ; contient l'URL du pack, indique si `tools/recalibrate.py` du core est présent, annonce `http://127.0.0.1:9955`, et inclut l'instantané de retour local, la prochaine action sûre et un extrait du journal ; aucun daemon, aucune console, aucun navigateur et aucun secret IPC |
+| `--check-only` | plan JSON seulement ; contient l'URL du pack, indique si `tools/recalibrate.py` du core est présent, annonce `http://127.0.0.1:9955`, et inclut l'instantané de retour local, la prochaine action sûre, un extrait du journal et le nombre de restes de tests omis ; aucun daemon, aucune console, aucun navigateur et aucun secret IPC |
 | `--once` | un cycle de watchdog ; les daemons présents et la console du pack démarrent en observation puis s'arrêtent proprement |
 | sans option | observation continue avec l'intervalle watchdog de deux secondes ; sert la page de suivi par défaut et ouvre le navigateur sauf CI, `--no-browser`, ou `dashboard.open_browser: false` |
 | `--enforce` | mode actif des enfants ; action opérateur explicite uniquement |
@@ -406,7 +406,7 @@ Le seuil d'entropie NAT est une heuristique. Une forte diversité JA4 peut refl�
 
 Pour un faux positif, noter le processus, le chemin, le contexte et le comportement attendu. `python_soar/feedback_reporter.py` stocke les exceptions locales hors du contrôle de version. Relire les exceptions avant de les réutiliser sur un autre hôte.
 
-La boucle de retour locale construit ensuite une proposition consultative à partir des remarques accumulées, des exceptions enregistrées et d'un profil d'hôte minimal. Le superviseur rafraîchit cette proposition à chaque cycle d'observation. La console de suivi affiche le statut opérateur, le journal local du superviseur, la prochaine action sûre et la proposition en anglais puis en français, signale explicitement une proposition vide ou périmée, et enregistre l'acceptation ou le rejet comme note locale seulement. La proposition reste sur disque dans le répertoire d'état du pack. Elle ne téléverse rien, ne change pas les seuils de confinement et n'active pas la protection. La validation humaine reste obligatoire. La proposition n'est pas un réglage de production.
+La boucle de retour locale construit ensuite une proposition consultative à partir des remarques accumulées, des exceptions enregistrées et d'un profil d'hôte minimal. Le superviseur rafraîchit cette proposition à chaque cycle d'observation. La console de suivi affiche le statut opérateur, le journal local du superviseur, la prochaine action sûre et la proposition en anglais puis en français, signale explicitement une proposition vide ou périmée, et enregistre l'acceptation ou le rejet comme note locale seulement lorsque la proposition est à jour. Si cette note couvre déjà les remarques courantes, la prochaine action sûre est de garder l'observation. L'extrait de journal opérateur omet les restes de tests chaos. La proposition reste sur disque dans le répertoire d'état du pack. Elle ne téléverse rien, ne change pas les seuils de confinement et n'active pas la protection. La validation humaine reste obligatoire. La proposition n'est pas un réglage de production.
 
 ## 7. Traitement du canary
 
