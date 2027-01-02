@@ -10,7 +10,7 @@ This pack is a local supervisor for four existing cyberdefense tools. It is for 
 
 ### How it works
 
-`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local user-system remarks, false-positive exceptions, and a minimal host profile feed an advisory adaptation proposal. The supervisor refreshes that proposal on each observation cycle. The tracking console shows operator status, the local journal, the next safe action, the proposal, CLI, MCP, and local model status. `python pack_cli.py` is the operator CLI. `python pack_cli.py mcp` is the local MCP stdio server. Local models are listed if a loopback runtime answers within the configured timeout (8 seconds by default, with one retry after a timeout, because a local `/api/tags` call can take several seconds under load). If the live inventory fails and a previous successful listing exists, those names are shown as stale. They are not presented as a live measurement, and no model name is invented. Cloud-tagged models are skipped. Nothing is downloaded. The operator can accept or dismiss a proposal as a local note only when the proposal is current. If a local note already covers the current remarks, the next safe action is to keep observation. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
+`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local user-system remarks, false-positive exceptions, and a minimal host profile feed an advisory adaptation proposal. The supervisor refreshes that proposal on each observation cycle. The tracking console shows operator status, the local journal, the next safe action, the proposal, CLI, MCP, and local model status. `python pack_cli.py` is the operator CLI. `python pack_cli.py mcp` is the local MCP stdio server. Local models are listed if a loopback runtime answers within the configured timeout (8 seconds by default, with one retry after a timeout, because a local `/api/tags` call can take several seconds under load). From `0.1.14` that retry still happens when a last-good listing already exists. The console still does not retry, so one timeout ends the page wait. If both live attempts fail and a previous successful listing exists, those names are shown as stale. They are not presented as a live measurement, and no model name is invented. Cloud-tagged models are skipped. Nothing is downloaded. The operator can accept or dismiss a proposal as a local note only when the proposal is current. If a local note already covers the current remarks, the next safe action is to keep observation. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
 
 ### Results
 
@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 > **Compress defense response to milliseconds. Dilate attacker time into hours.**
 
-Version **0.1.13** — local orchestration, observation mode by default.
+Version **0.1.14** — local orchestration, observation mode by default.
 
 This pack assembles four public JirA44 components without merging them into a monolith:
 
@@ -192,8 +192,8 @@ The tracking console at `http://127.0.0.1:9955` shows operator status, the persi
 
 ### Honest limits
 
-- **Shadow Mode by default.** `0.1.13` does not claim to be a production-qualified version.
-- MCP, the CLI, and local models stay advisory. They never enable `--enforce`, never cut the WAN, and never download a model. A stale last-good inventory is labelled stale.
+- **Shadow Mode by default.** `0.1.14` does not claim to be a production-qualified version.
+- MCP, the CLI, and local models stay advisory. They never enable `--enforce`, never cut the WAN, and never download a model. A stale last-good inventory is labelled stale. `--check-only`, the CLI, and MCP retry once after a timeout even when last-good names exist. The console does not retry.
 - A closed local model port fails fast. A TCP timeout still tries HTTP, because the host can be slow under load.
 - Local feedback proposals are not production tuning. They do not change containment thresholds and do not activate protection.
 - Engine thresholds are calibrated on synthetic traffic. Shadow calibration on the operator's traffic is mandatory before any activation.
@@ -226,7 +226,7 @@ Ce pack est un superviseur local de quatre outils de cyberdéfense déjà exista
 
 ### Comment ça marche
 
-`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Les remarques locales, les exceptions de faux positifs et un profil d'hôte minimal alimentent une proposition d'adaptation consultative. Le superviseur rafraîchit cette proposition à chaque cycle d'observation. La console de suivi affiche le statut opérateur, le journal local, la prochaine action sûre, la proposition, le CLI, le MCP et les modèles locaux. `python pack_cli.py` est le CLI opérateur. `python pack_cli.py mcp` est le serveur MCP stdio local. Les modèles locaux sont listés si un runtime en boucle locale répond dans le délai configuré (8 secondes par défaut, avec un nouvel essai après timeout, car un appel local `/api/tags` peut prendre plusieurs secondes sous charge). Si l'inventaire live échoue et qu'un listing réussi précédent existe, ces noms sont affichés comme périmés. Ils ne sont pas présentés comme une mesure live, et aucun nom de modèle n'est inventé. Les modèles étiquetés cloud sont ignorés. Rien n'est téléchargé. L'opérateur peut accepter ou rejeter une proposition comme note locale seulement lorsque la proposition est à jour. Si une note locale couvre déjà les remarques courantes, la prochaine action sûre est de garder l'observation. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
+`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Les remarques locales, les exceptions de faux positifs et un profil d'hôte minimal alimentent une proposition d'adaptation consultative. Le superviseur rafraîchit cette proposition à chaque cycle d'observation. La console de suivi affiche le statut opérateur, le journal local, la prochaine action sûre, la proposition, le CLI, le MCP et les modèles locaux. `python pack_cli.py` est le CLI opérateur. `python pack_cli.py mcp` est le serveur MCP stdio local. Les modèles locaux sont listés si un runtime en boucle locale répond dans le délai configuré (8 secondes par défaut, avec un nouvel essai après timeout, car un appel local `/api/tags` peut prendre plusieurs secondes sous charge). Depuis `0.1.14`, ce nouvel essai a encore lieu lorsqu'un listing last-good existe déjà. La console ne réessaie toujours pas, donc un seul délai termine l'attente de la page. Si les deux tentatives live échouent et qu'un listing réussi précédent existe, ces noms sont affichés comme périmés. Ils ne sont pas présentés comme une mesure live, et aucun nom de modèle n'est inventé. Les modèles étiquetés cloud sont ignorés. Rien n'est téléchargé. L'opérateur peut accepter ou rejeter une proposition comme note locale seulement lorsque la proposition est à jour. Si une note locale couvre déjà les remarques courantes, la prochaine action sûre est de garder l'observation. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
 
 ### Résultats
 
@@ -244,7 +244,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 > **Comprimer le temps de defense en millisecondes. Dilater le temps d'attaque en heures.**
 
-Version **0.1.13** — orchestration locale, mode observation par défaut.
+Version **0.1.14** — orchestration locale, mode observation par défaut.
 
 Dépôt public : [`https://github.com/JirA44/autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack)
 
@@ -410,8 +410,8 @@ La console de suivi sur `http://127.0.0.1:9955` affiche le statut opérateur, l'
 
 ### Limites honnêtes
 
-- **Shadow Mode par défaut.** `0.1.13` ne prétend pas être une version qualifiée pour la production.
-- Le MCP, le CLI et les modèles locaux restent consultatifs. Ils n'activent jamais `--enforce`, ne coupent jamais le WAN et ne téléchargent aucun modèle. Un inventaire last-good périmé est étiqueté périmé.
+- **Shadow Mode par défaut.** `0.1.14` ne prétend pas être une version qualifiée pour la production.
+- Le MCP, le CLI et les modèles locaux restent consultatifs. Ils n'activent jamais `--enforce`, ne coupent jamais le WAN et ne téléchargent aucun modèle. Un inventaire last-good périmé est étiqueté périmé. `--check-only`, le CLI et le MCP réessaient une fois après timeout même si des noms last-good existent. La console ne réessaie pas.
 - Un port de modèles local fermé échoue vite. Un timeout TCP tente encore HTTP, car l'hôte peut être lent sous charge.
 - Les propositions de retour local ne sont pas un réglage de production. Elles ne changent pas les seuils de confinement et n'activent pas la protection.
 - Les seuils du moteur sont calibrés sur trafic synthétique. Une calibration shadow sur le trafic de l'exploitant est obligatoire avant toute activation.

@@ -315,9 +315,9 @@ def lister_modeles(timeout: float | None = None, *, retry: bool = True) -> dict[
         )
     charge, erreur = _get_json("/api/tags", delai)
     tentatives = 1
-    dernier = _lire_last_good()
-    peut_reessayer = retry and dernier is None
-    if peut_reessayer and charge is None and erreur and "timed out" in erreur:
+    # Retry once after a timeout even when a last-good listing exists.
+    # Console callers pass retry=False so one timeout ends the wait.
+    if retry and charge is None and erreur and "timed out" in erreur:
         charge, erreur = _get_json("/api/tags", delai)
         tentatives = 2
     latence = round((time.time() - debut) * 1000.0, 1)

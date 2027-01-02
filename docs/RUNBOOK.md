@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 ## 1. Scope and status
 
-This runbook operates version `0.1.13` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
+This runbook operates version `0.1.14` of [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). The pack is a local orchestrator for four independent public components:
 
 - detection and calibration: `isp-ai-swarm-defense` ;
 - Windows edge actuation: `win-edge-soar` ;
@@ -53,7 +53,7 @@ Expected outcomes:
 | Command | Expected outcome |
 |---|---|
 | `--check-only` | JSON plan only; includes pack URL, whether core `tools/recalibrate.py` is present, tracking URL `http://127.0.0.1:9955`, the local feedback snapshot, the next safe action, a journal tail, the omitted leftover-test count, CLI, MCP, and local models; no daemon, no console, no browser, no IPC secret |
-| `python pack_cli.py doctor` | CLI / MCP / local-model doctor; observation only. A stale last-good inventory is labelled stale |
+| `python pack_cli.py doctor` | CLI / MCP / local-model doctor; observation only. Retries once after a timeout even when last-good names exist. A stale last-good inventory is labelled stale |
 | `python pack_cli.py mcp` | MCP stdio; refuses enforce and containment |
 | `python pack_cli.py refresh` | Refresh a stale advisory proposal; never flips `dry_run` |
 | `--once` | one watchdog cycle; present daemons and the pack console started in observation and stopped cleanly |
@@ -283,7 +283,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 ## 1. Portée et statut
 
-Ce runbook exploite la version `0.1.13` de [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). Le pack est un orchestrateur local de quatre composants publics indépendants :
+Ce runbook exploite la version `0.1.14` de [`autonomous-cyber-defense-pack`](https://github.com/JirA44/autonomous-cyber-defense-pack). Le pack est un orchestrateur local de quatre composants publics indépendants :
 
 - détection et calibration : `isp-ai-swarm-defense` ;
 - actuation edge Windows : `win-edge-soar` ;
@@ -308,7 +308,7 @@ Résultats attendus :
 | Commande | Résultat attendu |
 |---|---|
 | `--check-only` | plan JSON seulement ; contient l'URL du pack, indique si `tools/recalibrate.py` du core est présent, annonce `http://127.0.0.1:9955`, et inclut l'instantané de retour local, la prochaine action sûre, un extrait du journal, le nombre de restes de tests omis, le CLI, le MCP et les modèles locaux ; aucun daemon, aucune console, aucun navigateur et aucun secret IPC |
-| `python pack_cli.py doctor` | diagnostic CLI / MCP / modèles locaux ; observation seulement. Un inventaire last-good périmé est étiqueté périmé |
+| `python pack_cli.py doctor` | diagnostic CLI / MCP / modèles locaux ; observation seulement. Réessaie une fois après timeout même si des noms last-good existent. Un inventaire last-good périmé est étiqueté périmé |
 | `python pack_cli.py mcp` | MCP stdio ; refuse enforce et le confinement |
 | `python pack_cli.py refresh` | Rafraîchit une proposition consultative périmée ; ne bascule jamais `dry_run` |
 | `--once` | un cycle de watchdog ; les daemons présents et la console du pack démarrent en observation puis s'arrêtent proprement |

@@ -10,7 +10,7 @@ This pack is a local supervisor for four existing cyberdefense tools. It is for 
 
 ### How it works
 
-`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local remarks feed an advisory adaptation proposal that the supervisor refreshes on each observation cycle. `python pack_cli.py` is the operator CLI. `python pack_cli.py mcp` is the MCP stdio server. `python pack_cli.py refresh` refreshes a stale advisory proposal without flipping `dry_run`. Local models stay advisory and are never downloaded. The inventory timeout defaults to 8 seconds, with one retry after a timeout. The local console serves status on a thread so a slow model inventory does not freeze the page. Console inventory does not retry, so one timeout ends the wait. If the live listing fails and a previous successful inventory exists, those names are shown as stale. No model name is invented. Cloud-tagged model names are skipped. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
+`autopilot.py` reads `config.yaml`, finds the real entry points of the four repositories, and by default watches local daemons in observation (`dry_run: true`) and serves the tracking page `Autonomous Cyber Defense - Local Offline Console` at `http://127.0.0.1:9955`. Local remarks feed an advisory adaptation proposal that the supervisor refreshes on each observation cycle. `python pack_cli.py` is the operator CLI. `python pack_cli.py mcp` is the MCP stdio server. `python pack_cli.py refresh` refreshes a stale advisory proposal without flipping `dry_run`. Local models stay advisory and are never downloaded. The inventory timeout defaults to 8 seconds, with one retry after a timeout. From `0.1.14` that retry still happens when a last-good listing already exists. The local console serves status on a thread so a slow model inventory does not freeze the page. Console inventory does not retry, so one timeout ends the wait. If both live attempts fail and a previous successful inventory exists, those names are shown as stale. No model name is invented. Cloud-tagged model names are skipped. No repository is cloned unless that is explicitly enabled. The local dashboard stays on `127.0.0.1`. Active mode (`--enforce`), remediation, and any WAN cut require an explicit human action.
 
 ### Results
 
@@ -28,7 +28,7 @@ These are measured results, not a production claim.
 
 ### 1. Purpose and status
 
-This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.13`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
+This guide describes local operation of `autonomous-cyber-defense-pack` version `0.1.14`. The pack is a **supervisor of external components** in observation mode. Alone, it is not a qualified production chain.
 
 The four components remain independent repositories:
 
@@ -272,7 +272,7 @@ Ce pack est un superviseur local de quatre outils de cyberdéfense déjà exista
 
 ### Comment ça marche
 
-`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Les remarques locales alimentent une proposition d'adaptation consultative que le superviseur rafraîchit à chaque cycle d'observation. `python pack_cli.py` est le CLI opérateur. `python pack_cli.py mcp` est le serveur MCP stdio. `python pack_cli.py refresh` rafraîchit une proposition consultative périmée sans basculer `dry_run`. Les modèles locaux restent consultatifs et ne sont jamais téléchargés. Le délai d'inventaire vaut 8 secondes par défaut, avec un nouvel essai après timeout. La console locale sert le statut sur un fil pour qu'un inventaire de modèles lent ne fige pas la page. L'inventaire console ne réessaie pas, donc un seul délai termine l'attente. Si le listing live échoue et qu'un inventaire réussi précédent existe, ces noms sont affichés comme périmés. Aucun nom de modèle n'est inventé. Les noms de modèles étiquetés cloud sont ignorés. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
+`autopilot.py` lit `config.yaml`, trouve les vrais points d'entrée des quatre dépôts, et par défaut surveille les daemons locaux en observation (`dry_run: true`) et sert la page de suivi `Autonomous Cyber Defense - Local Offline Console` / `Console locale hors-ligne` sur `http://127.0.0.1:9955`. Les remarques locales alimentent une proposition d'adaptation consultative que le superviseur rafraîchit à chaque cycle d'observation. `python pack_cli.py` est le CLI opérateur. `python pack_cli.py mcp` est le serveur MCP stdio. `python pack_cli.py refresh` rafraîchit une proposition consultative périmée sans basculer `dry_run`. Les modèles locaux restent consultatifs et ne sont jamais téléchargés. Le délai d'inventaire vaut 8 secondes par défaut, avec un nouvel essai après timeout. Depuis `0.1.14`, ce nouvel essai a encore lieu lorsqu'un listing last-good existe déjà. La console locale sert le statut sur un fil pour qu'un inventaire de modèles lent ne fige pas la page. L'inventaire console ne réessaie pas, donc un seul délai termine l'attente. Si les deux tentatives live échouent et qu'un inventaire réussi précédent existe, ces noms sont affichés comme périmés. Aucun nom de modèle n'est inventé. Les noms de modèles étiquetés cloud sont ignorés. Aucun dépôt n'est cloné sauf activation explicite. Le dashboard local reste sur `127.0.0.1`. Le mode actif (`--enforce`), la remédiation et toute coupure WAN exigent une action humaine explicite.
 
 ### Résultats
 
@@ -290,7 +290,7 @@ Ce sont des résultats mesurés, pas un claim de production.
 
 ### 1. Objet et statut
 
-Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.13` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
+Ce guide décrit l'exploitation locale du pack `autonomous-cyber-defense-pack` version `0.1.14` ([dépôt public](https://github.com/JirA44/autonomous-cyber-defense-pack)). Le pack est un **superviseur de briques externes** en mode observation. Il ne constitue pas, à lui seul, une chaîne de production qualifiée.
 
 Les quatre briques restent des dépôts indépendants :
 

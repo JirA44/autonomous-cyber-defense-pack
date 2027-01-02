@@ -628,7 +628,7 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     pos_fr = readme.find("## Français")
     assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
     assert pos_en < pos_fr, "README: le francais precede l'anglais"
-    assert "0.1.13" in readme
+    assert "0.1.14" in readme
     assert "python pack_cli.py" in readme
     assert "http://127.0.0.1:9955" in readme
     assert "Autonomous Cyber Defense - Local Offline Console" in readme
@@ -649,6 +649,9 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert presentation["en"]["results"]["production_qualification"] == "not qualified"
     assert presentation["en"]["results"]["contract_tests"].startswith("27/27")
     assert "cli" in charge and "mcp" in charge and "ai_models" in charge
+    runtime_plan = ((charge.get("ai_models") or {}).get("runtime") or {})
+    assert "stale" in runtime_plan, "indicateur stale absent de l inventaire check-only"
+    assert runtime_plan.get("inventory_source") in {"live", "last_good", "none"}
     assert (charge.get("mcp") or {}).get("allow_enforce") is False
     assert charge.get("next_safe_action"), "prochaine action sure absente du plan"
     assert (charge.get("next_safe_action") or {}).get("changes_dry_run") is False
@@ -1286,7 +1289,7 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert plan.returncode == 0, plan.stderr
     charge_plan = json.loads(plan.stdout)
     assert charge_plan["mode"] == "observation"
-    assert charge_plan["pack"]["version"] == "0.1.13"
+    assert charge_plan["pack"]["version"] == "0.1.14"
     suivante_plan = charge_plan.get("next_safe_action") or {}
     assert suivante_plan.get("changes_dry_run") is False
     assert suivante_plan.get("enables_enforce") is False

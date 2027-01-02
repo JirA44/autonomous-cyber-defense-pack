@@ -135,6 +135,68 @@ def test_last_good_inventory_is_stale_and_not_invented(tmp_path: Path, monkeypat
     assert inventaire["selected"] == "qwen2.5-coder:1.5b"
 
 
+def test_retry_after_timeout_even_when_last_good_exists(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("SWARM_PACK_STATE_DIR", str(tmp_path))
+    import ai_models
+
+    ai_models._ecrire_last_good(
+        {
+            "reachable": True,
+            "url": "http://127.0.0.1:11434",
+            "models": ["llama3.2:1b"],
+            "skipped_nonlocal": [],
+            "selected": "llama3.2:1b",
+        }
+    )
+    monkeypatch.setattr(ai_models, "_port_ferme", lambda timeout=0.4: False)
+    appels = {"n": 0}
+
+    def _get_json(_chemin: str, _timeout: float):
+        appels["n"] += 1
+        if appels["n"] == 1:
+            return None, "local model runtime timed out after 0.4s"
+        return {"models": [{"name": "llama3.2:1b"}]}, None
+
+    monkeypatch.setattr(ai_models, "_get_json", _get_json)
+    inventaire = ai_models.lister_modeles(timeout=0.4, retry=True)
+    assert appels["n"] == 2
+    assert inventaire["attempts"] == 2
+    assert inventaire["reachable"] is True
+    assert inventaire["stale"] is False
+    assert inventaire["inventory_source"] == "live"
+    assert inventaire["models"] == ["llama3.2:1b"]
+
+
+def test_console_retry_false_keeps_last_good_after_one_timeout(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("SWARM_PACK_STATE_DIR", str(tmp_path))
+    import ai_models
+
+    ai_models._ecrire_last_good(
+        {
+            "reachable": True,
+            "url": "http://127.0.0.1:11434",
+            "models": ["llama3.2:1b"],
+            "skipped_nonlocal": [],
+            "selected": "llama3.2:1b",
+        }
+    )
+    monkeypatch.setattr(ai_models, "_port_ferme", lambda timeout=0.4: False)
+    appels = {"n": 0}
+
+    def _get_json(_chemin: str, _timeout: float):
+        appels["n"] += 1
+        return None, "local model runtime timed out after 0.4s"
+
+    monkeypatch.setattr(ai_models, "_get_json", _get_json)
+    inventaire = ai_models.lister_modeles(timeout=0.4, retry=False)
+    assert appels["n"] == 1
+    assert inventaire["attempts"] == 1
+    assert inventaire["reachable"] is False
+    assert inventaire["stale"] is True
+    assert inventaire["inventory_source"] == "last_good"
+    assert inventaire["models"] == ["llama3.2:1b"]
+
+
 def test_missing_last_good_stays_empty(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("SWARM_PACK_STATE_DIR", str(tmp_path))
     import ai_models
