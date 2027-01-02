@@ -628,7 +628,7 @@ def test_15_recalibration_fenetre(tmp: Path = TMP_PAR_DEFAUT) -> None:
     pos_fr = readme.find("## Français")
     assert pos_en != -1 and pos_fr != -1, "README sans sections English/Francais"
     assert pos_en < pos_fr, "README: le francais precede l'anglais"
-    assert "0.1.12" in readme
+    assert "0.1.13" in readme
     assert "python pack_cli.py" in readme
     assert "http://127.0.0.1:9955" in readme
     assert "Autonomous Cyber Defense - Local Offline Console" in readme
@@ -1286,7 +1286,7 @@ def test_24_operator_console_workflow(tmp: Path = TMP_PAR_DEFAUT) -> None:
     assert plan.returncode == 0, plan.stderr
     charge_plan = json.loads(plan.stdout)
     assert charge_plan["mode"] == "observation"
-    assert charge_plan["pack"]["version"] == "0.1.12"
+    assert charge_plan["pack"]["version"] == "0.1.13"
     suivante_plan = charge_plan.get("next_safe_action") or {}
     assert suivante_plan.get("changes_dry_run") is False
     assert suivante_plan.get("enables_enforce") is False
@@ -1370,6 +1370,7 @@ def test_27_modeles_ia() -> None:
 
     assert "127.0.0.1" in url_ollama() or "localhost" in url_ollama()
     os.environ["SWARM_PACK_OLLAMA_TIMEOUT"] = "0.4"
+    os.environ["SWARM_PACK_STATE_DIR"] = str(TMP_PAR_DEFAUT / "chaos_ai_state")
     snap = snapshot_ia(generate=False, cache_seconds=0)
     assert snap.get("local_only") is True
     assert snap.get("pull") is False
@@ -1379,6 +1380,7 @@ def test_27_modeles_ia() -> None:
     assert conseil.get("enables_enforce") is False
     assert conseil.get("applies_containment") is False
     os.environ.pop("SWARM_PACK_OLLAMA_TIMEOUT", None)
+    os.environ.pop("SWARM_PACK_STATE_DIR", None)
     from ai_models import _timeout, choisir_modele, est_modele_local
 
     assert est_modele_local("kimi-k2.7-code:cloud") is False

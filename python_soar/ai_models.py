@@ -3,7 +3,8 @@
 Le module interroge uniquement une boucle locale (Ollama sur 127.0.0.1).
 Il ne telecharge aucun modele, n'envoie rien vers le WAN, ne bascule jamais
 dry_run et n'applique aucun confinement. Si le runtime local est absent ou
-trop lent, le conseil reste deterministe et honnete.
+trop lent, le conseil reste deterministe et honnete. Un inventaire precedent
+peut etre reaffiche comme perime, jamais comme une mesure live.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import socket
 import time
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,8 @@ __all__ = [
 HOTES_LOCAUX = {"127.0.0.1", "localhost", "::1"}
 URL_DEFAUT = "http://127.0.0.1:11434"
 TIMEOUT_DEFAUT = 8.0
+SONDE_PORT_S = 0.4
+NOM_LAST_GOOD = "last_good_ai_inventory.json"
 MODELES_PREFERES = (
     "qwen2.5-coder:1.5b",
     "llama3.2:1b",
@@ -51,6 +55,16 @@ def url_ollama() -> str:
     if parse.scheme not in {"http", "https"} or hote not in HOTES_LOCAUX:
         return URL_DEFAUT
     return brut.rstrip("/")
+
+
+def repertoire_etat() -> Path:
+    """Repertoire d'etat local. Hors depot, jamais versionne."""
+    surcharge = os.environ.get("SWARM_PACK_STATE_DIR", "").strip()
+    if surcharge:
+        return Path(surcharge)
+    if os.name == "nt":
+        return Path(r"D:\Temp\mammouth\autodefs\pack")
+    return Path("/tmp/mammouth-pack")
 
 
 def _timeout_config() -> float | None:
@@ -125,6 +139,20 @@ def _connexion(timeout: float) -> http.client.HTTPConnection | None:
         return None
 
 
+def _port_ferme(timeout: float = SONDE_PORT_S) -> bool:
+    """Vrai seulement si le port refuse. Un timeout TCP laisse tenter HTTP."""
+    parse = urlparse(url_ollama())
+    hote = parse.hostname or "127.0.0.1"
+    port = int(parse.port or 80)
+    try:
+        with socket.create_connection((hote, port), timeout=timeout):
+            return False
+    except TimeoutError:
+        return False
+    except OSError as exc:
+        return "timed out" not in str(exc).lower()
+
+
 def _lire_json(connexion: http.client.HTTPConnection) -> dict[str, Any] | None:
     try:
         reponse = connexion.getresponse()
@@ -189,28 +217,117 @@ def _post_json(chemin: str, corps: dict[str, Any], timeout: float) -> dict[str, 
         connexion.close()
 
 
+def _chemin_last_good() -> Path:
+    return repertoire_etat() / NOM_LAST_GOOD
+
+
+def _lire_last_good() -> dict[str, Any] | None:
+    """Lit le dernier inventaire live reussi. N'invente aucun modele."""
+    try:
+        brut = json.loads(_chemin_last_good().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(brut, dict):
+        return None
+    noms = [str(nom).strip() for nom in (brut.get("models") or []) if est_modele_local(str(nom))]
+    if not noms:
+        return None
+    ignores = [str(nom).strip() for nom in (brut.get("skipped_nonlocal") or []) if str(nom).strip()]
+    try:
+        sauve = float(brut.get("saved_at") or 0.0)
+    except (TypeError, ValueError):
+        sauve = 0.0
+    return {
+        "models": noms,
+        "skipped_nonlocal": ignores,
+        "selected": choisir_modele(noms),
+        "saved_at": sauve,
+    }
+
+
+def _ecrire_last_good(inventaire: dict[str, Any]) -> None:
+    """Persiste uniquement un inventaire live reussi."""
+    if not inventaire.get("reachable"):
+        return
+    noms = [str(nom).strip() for nom in (inventaire.get("models") or []) if est_modele_local(str(nom))]
+    charge = {
+        "saved_at": time.time(),
+        "url": inventaire.get("url"),
+        "models": noms,
+        "skipped_nonlocal": inventaire.get("skipped_nonlocal") or [],
+        "selected": inventaire.get("selected"),
+        "source": "live",
+    }
+    try:
+        chemin = _chemin_last_good()
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        chemin.write_text(json.dumps(charge, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        return
+
+
+def _echec_inventaire(
+    *,
+    delai: float,
+    latence: float,
+    tentatives: int,
+    erreur: str,
+) -> dict[str, Any]:
+    """Echec live. Reprend le dernier inventaire connu, marque perime."""
+    resultat: dict[str, Any] = {
+        "reachable": False,
+        "url": url_ollama(),
+        "models": [],
+        "skipped_nonlocal": [],
+        "selected": None,
+        "timeout_seconds": delai,
+        "latency_ms": latence,
+        "attempts": tentatives,
+        "error": erreur,
+        "stale": False,
+        "inventory_source": "none",
+        "last_good_age_seconds": None,
+    }
+    dernier = _lire_last_good()
+    if dernier is None:
+        return resultat
+    resultat["models"] = dernier["models"]
+    resultat["skipped_nonlocal"] = dernier["skipped_nonlocal"]
+    resultat["selected"] = dernier["selected"]
+    resultat["stale"] = True
+    resultat["inventory_source"] = "last_good"
+    age = max(0.0, time.time() - float(dernier.get("saved_at") or 0.0))
+    resultat["last_good_age_seconds"] = round(age, 1)
+    return resultat
+
+
 def lister_modeles(timeout: float | None = None, *, retry: bool = True) -> dict[str, Any]:
-    """Liste les modeles Ollama locaux. Echec = liste vide, jamais d'invention."""
+    """Liste les modeles Ollama locaux. Echec = last-good perime ou liste vide."""
     delai = _timeout() if timeout is None else timeout
     debut = time.time()
+    if _port_ferme():
+        latence = round((time.time() - debut) * 1000.0, 1)
+        return _echec_inventaire(
+            delai=delai,
+            latence=latence,
+            tentatives=1,
+            erreur="local model runtime unreachable",
+        )
     charge, erreur = _get_json("/api/tags", delai)
     tentatives = 1
-    if retry and charge is None and erreur and "timed out" in erreur:
+    dernier = _lire_last_good()
+    peut_reessayer = retry and dernier is None
+    if peut_reessayer and charge is None and erreur and "timed out" in erreur:
         charge, erreur = _get_json("/api/tags", delai)
         tentatives = 2
     latence = round((time.time() - debut) * 1000.0, 1)
     if charge is None:
-        return {
-            "reachable": False,
-            "url": url_ollama(),
-            "models": [],
-            "skipped_nonlocal": [],
-            "selected": None,
-            "timeout_seconds": delai,
-            "latency_ms": latence,
-            "attempts": tentatives,
-            "error": erreur or "local model runtime unreachable or timed out",
-        }
+        return _echec_inventaire(
+            delai=delai,
+            latence=latence,
+            tentatives=tentatives,
+            erreur=erreur or "local model runtime unreachable or timed out",
+        )
     noms: list[str] = []
     ignores: list[str] = []
     for item in charge.get("models") or []:
@@ -223,7 +340,7 @@ def lister_modeles(timeout: float | None = None, *, retry: bool = True) -> dict[
             else:
                 ignores.append(nom)
     choisi = choisir_modele(noms)
-    return {
+    inventaire = {
         "reachable": True,
         "url": url_ollama(),
         "models": noms,
@@ -233,7 +350,12 @@ def lister_modeles(timeout: float | None = None, *, retry: bool = True) -> dict[
         "latency_ms": latence,
         "attempts": tentatives,
         "error": None,
+        "stale": False,
+        "inventory_source": "live",
+        "last_good_age_seconds": None,
     }
+    _ecrire_last_good(inventaire)
+    return inventaire
 
 
 def choisir_modele(noms: list[str]) -> str | None:
@@ -271,14 +393,28 @@ def conseil_deterministe(raison: str) -> dict[str, Any]:
     }
 
 
-def conseiller(
-    contexte: dict[str, Any] | None = None,
-    *,
-    generate: bool = True,
-    timeout: float | None = None,
-) -> dict[str, Any]:
-    """Produit un conseil consultatif. Generation seulement si RAM et runtime OK."""
-    inventaire = lister_modeles(timeout=timeout)
+def _conseil_inventaire(inventaire: dict[str, Any], *, generate: bool) -> dict[str, Any]:
+    if inventaire.get("stale") and inventaire.get("models"):
+        modele = inventaire.get("selected")
+        conseil = conseil_deterministe(
+            "runtime local trop lent; inventaire precedent conserve, marque perime"
+        )
+        conseil["source"] = "last_good"
+        conseil["model"] = modele
+        conseil["stale"] = True
+        noms = ", ".join(inventaire.get("models") or [])
+        conseil["en"] = (
+            "Keep observation. Do not use --enforce. "
+            f"Live inventory timed out. Last known local models: {noms}. "
+            "These names are stale, not a live measurement."
+        )
+        conseil["fr"] = (
+            "Garder l observation. Ne pas utiliser --enforce. "
+            "L inventaire live a expire. Derniers modeles locaux connus : "
+            f"{', '.join(inventaire.get('models') or [])}. "
+            "Ces noms sont perimes, pas une mesure live."
+        )
+        return conseil
     if not inventaire.get("reachable"):
         return conseil_deterministe("runtime local injoignable ou trop lent")
     modele = inventaire.get("selected")
@@ -300,6 +436,26 @@ def conseiller(
             "Ne pas utiliser --enforce."
         )
         return conseil
+    return conseil_deterministe("generation non demandee")
+
+
+def conseiller(
+    contexte: dict[str, Any] | None = None,
+    *,
+    generate: bool = True,
+    timeout: float | None = None,
+) -> dict[str, Any]:
+    """Produit un conseil consultatif. Generation seulement si RAM et runtime OK."""
+    inventaire = lister_modeles(timeout=timeout)
+    if inventaire.get("stale") or not inventaire.get("reachable"):
+        return _conseil_inventaire(inventaire, generate=False)
+    modele = inventaire.get("selected")
+    if not modele:
+        return conseil_deterministe("aucun modele local present")
+    if not est_modele_local(str(modele)):
+        return conseil_deterministe("modele cloud refuse, observation locale seulement")
+    if not generate:
+        return _conseil_inventaire(inventaire, generate=False)
     ram = _ram_libre_mo()
     if ram is not None and ram < RAM_MIN_MO:
         conseil = conseil_deterministe(f"RAM libre {ram:.0f} Mo sous {RAM_MIN_MO} Mo")
@@ -354,7 +510,8 @@ def snapshot_ia(
     maintenant = time.time()
     valeur_cache = _CACHE.get("valeur")
     ttl = cache_seconds
-    if isinstance(valeur_cache, dict) and not ((valeur_cache.get("runtime") or {}).get("reachable")):
+    runtime_cache = (valeur_cache or {}).get("runtime") if isinstance(valeur_cache, dict) else None
+    if isinstance(runtime_cache, dict) and not runtime_cache.get("reachable"):
         ttl = min(cache_seconds, 8.0)
     if (
         not generate
@@ -363,26 +520,10 @@ def snapshot_ia(
     ):
         return dict(valeur_cache)
     inventaire = lister_modeles(retry=retry)
-    if generate and inventaire.get("reachable"):
+    if generate and inventaire.get("reachable") and not inventaire.get("stale"):
         conseil = conseiller(generate=True)
     else:
-        conseil = conseil_deterministe(
-            "runtime local injoignable ou trop lent"
-            if not inventaire.get("reachable")
-            else "generation non demandee"
-        )
-        if inventaire.get("selected"):
-            conseil["source"] = "inventory"
-            conseil["model"] = inventaire.get("selected")
-            conseil["en"] = (
-                f"Keep observation. Local model available: {inventaire.get('selected')}. "
-                "Ask the CLI or MCP advise command for a generated note. Do not use --enforce."
-            )
-            conseil["fr"] = (
-                f"Garder l observation. Modele local disponible : {inventaire.get('selected')}. "
-                "Demander la commande CLI ou MCP advise pour une note generee. "
-                "Ne pas utiliser --enforce."
-            )
+        conseil = _conseil_inventaire(inventaire, generate=False)
     valeur = {
         "enabled": True,
         "local_only": True,

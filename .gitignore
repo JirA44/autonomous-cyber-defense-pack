@@ -14,6 +14,7 @@ env/
 logs/
 *.jsonl
 runtime_state.json
+last_good_ai_inventory.json
 manual_override.cmd
 local_exceptions.json
 system_profile.json

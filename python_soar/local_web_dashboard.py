@@ -298,9 +298,11 @@ async function refresh() {
   document.getElementById('pack_version_fr').textContent = data.pack_version || '-';
   const ia = data.ai_models || {};
   const inventaire = ia.runtime || {};
-  const noms = (inventaire.models || []).join(', ') || (inventaire.reachable ? '(none)' : 'unreachable');
+  const nomsBase = (inventaire.models || []).join(', ') || (inventaire.reachable ? '(none)' : 'unreachable');
+  const noms = inventaire.stale ? (nomsBase + ' (stale)') : nomsBase;
+  const nomsFr = inventaire.stale ? (nomsBase + ' (perime)') : nomsBase;
   document.getElementById('ai_models').textContent = noms;
-  document.getElementById('ai_models_fr').textContent = noms;
+  document.getElementById('ai_models_fr').textContent = nomsFr;
   document.getElementById('ai_selected').textContent = inventaire.selected || '-';
   document.getElementById('ai_selected_fr').textContent = inventaire.selected || '-';
   const avis = ia.advice || {};

@@ -12,13 +12,14 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "python_soar"))
 
-from ai_models import _timeout, choisir_modele, est_modele_local  # noqa: E402
+from ai_models import _timeout, choisir_modele, est_modele_local, lister_modeles  # noqa: E402
 from pack_mcp import handle_rpc  # noqa: E402
 
 
-def test_cli_doctor_observation() -> None:
+def test_cli_doctor_observation(tmp_path: Path) -> None:
     env = dict(os.environ)
     env["SWARM_PACK_OLLAMA_TIMEOUT"] = "0.4"
+    env["SWARM_PACK_STATE_DIR"] = str(tmp_path)
     proc = subprocess.run(
         [sys.executable, str(RACINE / "pack_cli.py"), "doctor"],
         capture_output=True,
@@ -35,6 +36,8 @@ def test_cli_doctor_observation() -> None:
     assert charge["mcp"] is True
     assert (charge.get("next_safe_action") or {}).get("en")
     assert charge.get("proposal_status") in {"empty", "stale", "current"}
+    assert "ai_stale" in charge
+    assert charge.get("ai_inventory_source") in {"live", "last_good", "none"}
 
 
 def test_mcp_refuse_enforce() -> None:
@@ -56,9 +59,10 @@ def test_mcp_refuse_enforce() -> None:
     assert refus["result"]["isError"] is True
 
 
-def test_advise_never_flips_dry_run() -> None:
+def test_advise_never_flips_dry_run(tmp_path: Path) -> None:
     env = dict(os.environ)
     env["SWARM_PACK_OLLAMA_TIMEOUT"] = "0.4"
+    env["SWARM_PACK_STATE_DIR"] = str(tmp_path)
     proc = subprocess.run(
         [sys.executable, str(RACINE / "pack_cli.py"), "advise"],
         capture_output=True,
@@ -106,3 +110,38 @@ def test_cloud_models_are_skipped() -> None:
 def test_timeout_default_allows_slow_local_runtime(monkeypatch) -> None:
     monkeypatch.delenv("SWARM_PACK_OLLAMA_TIMEOUT", raising=False)
     assert _timeout() >= 8.0
+
+
+def test_last_good_inventory_is_stale_and_not_invented(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("SWARM_PACK_STATE_DIR", str(tmp_path))
+    import ai_models
+
+    ai_models._ecrire_last_good(
+        {
+            "reachable": True,
+            "url": "http://127.0.0.1:11434",
+            "models": ["qwen2.5-coder:1.5b", "kimi-k2.7-code:cloud"],
+            "skipped_nonlocal": ["kimi-k2.7-code:cloud"],
+            "selected": "qwen2.5-coder:1.5b",
+        }
+    )
+    monkeypatch.setattr(ai_models, "_port_ferme", lambda timeout=0.4: True)
+    inventaire = lister_modeles(timeout=0.4, retry=False)
+    assert inventaire["reachable"] is False
+    assert inventaire["stale"] is True
+    assert inventaire["inventory_source"] == "last_good"
+    assert inventaire["models"] == ["qwen2.5-coder:1.5b"]
+    assert "kimi-k2.7-code:cloud" not in inventaire["models"]
+    assert inventaire["selected"] == "qwen2.5-coder:1.5b"
+
+
+def test_missing_last_good_stays_empty(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("SWARM_PACK_STATE_DIR", str(tmp_path))
+    import ai_models
+
+    monkeypatch.setattr(ai_models, "_port_ferme", lambda timeout=0.4: True)
+    inventaire = lister_modeles(timeout=0.4, retry=False)
+    assert inventaire["reachable"] is False
+    assert inventaire["stale"] is False
+    assert inventaire["models"] == []
+    assert inventaire["inventory_source"] == "none"
